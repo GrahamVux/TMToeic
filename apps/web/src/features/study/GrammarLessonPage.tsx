@@ -4,6 +4,7 @@ import { PageLoading } from '@/components/ui/LoadingScreen'
 import { QueryErrorRedirect } from '@/features/errors/ErrorPages'
 import { Link, useParams } from 'react-router-dom'
 import { useGrammarLesson, useGrammarProgress } from './study.queries'
+import { StudyBackdropToggle } from './StudyBackdropToggle'
 
 export function GrammarLessonPage() {
   const { topicId } = useParams()
@@ -23,9 +24,12 @@ export function GrammarLessonPage() {
           <h1 className="serif mt-3 max-w-[28ch] text-3xl font-bold sm:text-4xl">{topic.title}</h1>
           <p className="mt-2 max-w-[68ch] text-sm leading-6 text-ink-soft">{topic.summary}</p>
         </div>
-        <Link to="/study" className={buttonClasses('ghost')}>
-          Về mục học tập
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <StudyBackdropToggle />
+          <Link to="/study" className={buttonClasses('ghost')}>
+            Về mục học tập
+          </Link>
+        </div>
       </div>
       <Card className="p-6">
         <h2 className="serif text-2xl font-bold">Nội dung</h2>

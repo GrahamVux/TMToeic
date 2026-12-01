@@ -31,7 +31,8 @@ import { SiteSettingsPage } from '@/features/teacher/SiteSettingsPage'
 import { TeacherAssignmentsPage } from '@/features/teacher/TeacherAssignmentsPage'
 import { TeacherDashboardPage } from '@/features/teacher/TeacherDashboardPage'
 import { NotebookPage } from '@/features/vocabulary/NotebookPage'
-import { SiteSettingsProvider, useThemeGate, type ThemeSurface } from '@/features/site/SiteSettingsProvider'
+import { SiteSettingsProvider, useStudyBackdrop, useThemeGate } from '@/features/site/SiteSettingsProvider'
+import { resolveThemeSurface } from '@/features/site/theme-surface'
 import { LoadingScreen } from '@/components/ui/LoadingScreen'
 import { ApiError } from '@/lib/api'
 import { avatarListKeys } from '@/lib/account-avatars'
@@ -44,21 +45,13 @@ function FullPageSpinner() {
   return <LoadingScreen />
 }
 
-const PLAIN_ROUTE = /^\/(study|grammar)(\/|$)|^\/attempts\/|^\/admin\/students\/[^/]+\/attempts\//
-
-/** Switches surface: `splash` (loading), `login` (login gate with effects), `plain` (study & exam, solid no backdrop), or `shell` (backdrop in margins). */
+/** Switches surface: `splash` (loading), `login` (login gate with effects), `plain` (exam rooms, or study pages when theme backdrop is toggled off), or `shell` (backdrop in margins). */
 function ThemeSurfaceSync() {
   const setSurface = useThemeGate()
+  const { studyBackdrop } = useStudyBackdrop()
   const { status, user } = useAuth()
   const { pathname } = useLocation()
-  const surface: ThemeSurface =
-    status === 'loading'
-      ? 'splash'
-      : pathname === '/login' && !user
-        ? 'login'
-        : PLAIN_ROUTE.test(pathname)
-          ? 'plain'
-          : 'shell'
+  const surface = resolveThemeSurface({ status, hasUser: Boolean(user), pathname, studyBackdrop })
   useLayoutEffect(() => {
     setSurface(surface)
     document.documentElement.classList.toggle('exam-plain', surface === 'plain')

@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 export const siteKey = ['site-settings'] as const
 export type ColorMode = 'light' | 'dark'
 const COLOR_MODE_KEY = 'tm_color_mode'
+const STUDY_BACKDROP_KEY = 'tm_study_backdrop'
 const SITE_CACHE_KEY = 'tm_site_settings_v1'
 const GATE_BG_CACHE_KEY = 'tm_gate_bg_v1'
 
@@ -60,6 +61,22 @@ export function getStoredColorMode(): ColorMode {
 export function setStoredColorMode(mode: ColorMode) {
   try {
     window.localStorage.setItem(COLOR_MODE_KEY, mode)
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function getStoredStudyBackdrop(): boolean {
+  try {
+    return window.localStorage.getItem(STUDY_BACKDROP_KEY) !== 'off'
+  } catch {
+    return true
+  }
+}
+
+export function setStoredStudyBackdrop(enabled: boolean) {
+  try {
+    window.localStorage.setItem(STUDY_BACKDROP_KEY, enabled ? 'on' : 'off')
   } catch {
     // ignore storage errors
   }

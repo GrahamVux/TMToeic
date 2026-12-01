@@ -9,6 +9,7 @@ import { Bookmark, BookmarkCheck, Gamepad2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { notebookSavedMessage, useFlashcards, useReviewCard, useSaveNotebookWord } from './study.queries'
+import { StudyBackdropToggle } from './StudyBackdropToggle'
 
 export function FlashcardPage() {
   const [params, setParams] = useSearchParams()
@@ -104,7 +105,8 @@ export function FlashcardPage() {
           <p className="text-xs font-semibold tracking-[0.06em] text-gold-deep uppercase">Học tập / Flashcard</p>
           <h1 className="serif mt-2 text-3xl">{query.data?.title || 'Ôn từ vựng'}</h1>
         </div>
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <StudyBackdropToggle />
           <Link to={gameHref} className="inline-flex items-center gap-1.5 text-sm font-semibold text-olive underline underline-offset-4">
             <Gamepad2 className="size-4" /> Chơi game bộ này
           </Link>

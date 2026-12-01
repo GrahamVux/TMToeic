@@ -10,6 +10,7 @@ import { Bookmark, BookmarkCheck, ChevronLeft, ChevronRight, Gamepad2, ListCheck
 import { useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { notebookSavedMessage, useBatchSaveNotebook, useSaveNotebookWord, useVocabCourse, useVocabSearch, useVocabUnitDetail } from './study.queries'
+import { StudyBackdropToggle } from './StudyBackdropToggle'
 
 const PAGE_SIZE = 6
 
@@ -22,20 +23,23 @@ export function VocabNav({ current }: { current: 'learn' | 'progress' | 'mine' |
     { id: 'grammar', label: 'Ngữ pháp', to: '/study?view=grammar' },
   ] as const
   return (
-    <div className="ux-scroll flex gap-2 overflow-x-auto pb-1.5 sm:flex-wrap sm:overflow-visible sm:pb-0">
-      {items.map((item) => (
-        <Link
-          key={item.id}
-          to={item.to}
-          className={
-            item.id === current
-              ? 'shrink-0 whitespace-nowrap rounded-full bg-button px-4 py-2 text-sm font-semibold text-button-ink transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50'
-              : 'shrink-0 whitespace-nowrap rounded-full border border-ink/10 bg-cream px-4 py-2 text-sm font-semibold text-ink transition hover:border-gold-deep focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50'
-          }
-        >
-          {item.label}
-        </Link>
-      ))}
+    <div className="flex items-start justify-between gap-2 sm:items-center">
+      <div className="ux-scroll flex min-w-0 flex-1 gap-2 overflow-x-auto pb-1.5 sm:flex-wrap sm:overflow-visible sm:pb-0">
+        {items.map((item) => (
+          <Link
+            key={item.id}
+            to={item.to}
+            className={
+              item.id === current
+                ? 'shrink-0 whitespace-nowrap rounded-full bg-button px-4 py-2 text-sm font-semibold text-button-ink transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50'
+                : 'shrink-0 whitespace-nowrap rounded-full border border-ink/10 bg-cream px-4 py-2 text-sm font-semibold text-ink transition hover:border-gold-deep focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50'
+            }
+          >
+            {item.label}
+          </Link>
+        ))}
+      </div>
+      <StudyBackdropToggle />
     </div>
   )
 }
