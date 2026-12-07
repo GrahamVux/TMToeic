@@ -20,6 +20,10 @@ import {
   questionOptions,
   questions,
   rewardPointLedger,
+  userPetIncubators,
+  userPetInventory,
+  userPetSkins,
+  userPets,
   users,
 } from '../db/schema'
 
@@ -50,7 +54,7 @@ const STUDENTS: StudentSeed[] = [
     activeToday: true,
     scores: [740, 785, 820, 865],
     accuracy: 0.9,
-    rewardPoints: 350,
+    rewardPoints: 1850,
   },
   {
     fullName: 'Trần Quốc Bảo',
@@ -61,7 +65,7 @@ const STUDENTS: StudentSeed[] = [
     activeToday: true,
     scores: [780, 815, 845, 880, 915],
     accuracy: 0.95,
-    rewardPoints: 620,
+    rewardPoints: 2400,
   },
   {
     fullName: 'Lê Thảo Nguyên',
@@ -72,7 +76,7 @@ const STUDENTS: StudentSeed[] = [
     activeToday: true,
     scores: [620, 675, 710],
     accuracy: 0.78,
-    rewardPoints: 180,
+    rewardPoints: 950,
   },
   {
     fullName: 'Phạm Gia Huy',
@@ -83,7 +87,7 @@ const STUDENTS: StudentSeed[] = [
     activeToday: true,
     scores: [690, 730, 765],
     accuracy: 0.82,
-    rewardPoints: 150,
+    rewardPoints: 820,
   },
   {
     fullName: 'Hoàng Khánh Linh',
@@ -94,7 +98,7 @@ const STUDENTS: StudentSeed[] = [
     activeToday: true,
     scores: [560, 605, 640],
     accuracy: 0.72,
-    rewardPoints: 90,
+    rewardPoints: 650,
   },
   {
     fullName: 'Vũ Đức Mạnh',
@@ -105,7 +109,7 @@ const STUDENTS: StudentSeed[] = [
     activeToday: false,
     scores: [610, 655],
     accuracy: 0.74,
-    rewardPoints: 70,
+    rewardPoints: 520,
   },
   {
     fullName: 'Đỗ Hải Yến',
@@ -116,7 +120,7 @@ const STUDENTS: StudentSeed[] = [
     activeToday: true,
     scores: [515, 550],
     accuracy: 0.65,
-    rewardPoints: 45,
+    rewardPoints: 450,
   },
   {
     fullName: 'Bùi Tuấn Kiệt',
@@ -265,14 +269,116 @@ async function main() {
       status: string
     }> = []
 
-    // 3. Insert each student + class membership + attempts + answers + reward points
-    for (const seed of STUDENTS) {
+    const PET_PRESETS = [
+      { primary: { speciesId: 'solar-dragon', level: 26, stage: 3, skinId: 'skin-center-top1' }, secondary: { speciesId: 'aqua-otter', level: 11, stage: 2 } },
+      { primary: { speciesId: 'celestial-phoenix', level: 18, stage: 2, skinId: 'skin-class-top1' }, secondary: { speciesId: 'ember-fox', level: 8, stage: 1 } },
+      { primary: { speciesId: 'thunder-lynx', level: 12, stage: 2, skinId: 'skin-seasonal-champion' }, secondary: null },
+      { primary: { speciesId: 'frost-stag', level: 10, stage: 2, skinId: 'skin-class-top2' }, secondary: null },
+      { primary: { speciesId: 'crimson-griffin', level: 7, stage: 1, skinId: 'none' }, secondary: null },
+      { primary: { speciesId: 'jade-owl', level: 6, stage: 1, skinId: 'none' }, secondary: null },
+      { primary: { speciesId: 'ember-fox', level: 5, stage: 1, skinId: 'none' }, secondary: null },
+      { primary: { speciesId: 'aqua-otter', level: 4, stage: 1, skinId: 'none' }, secondary: null },
+      { primary: { speciesId: 'sprout-slime', level: 3, stage: 1, skinId: 'none' }, secondary: null },
+      { primary: { speciesId: 'pebble-pup', level: 2, stage: 1, skinId: 'none' }, secondary: null },
+    ] as const
+
+    async function seedStudentPets(userId: string, idx: number, targetPoints: number) {
+      const preset = PET_PRESETS[idx % PET_PRESETS.length]!
+      const [curUser] = await db.select({ rewardPoints: users.rewardPoints }).from(users).where(eq(users.id, userId)).limit(1)
+      if (curUser && (curUser.rewardPoints ?? 0) < targetPoints) {
+        const diff = targetPoints - (curUser.rewardPoints ?? 0)
+        await db.update(users).set({ rewardPoints: targetPoints, updatedAt: now }).where(eq(users.id, userId))
+        await db.insert(rewardPointLedger).values({
+          userId,
+          delta: diff,
+          reason: 'Bổ sung điểm thưởng seed test Pet',
+          source: 'ADMIN',
+        })
+      }
+
+      const items = [
+        { itemId: 'egg-common', quantity: 2 },
+        { itemId: 'egg-rare', quantity: 1 },
+        { itemId: 'egg-epic', quantity: idx < 3 ? 1 : 0 },
+        { itemId: 'food-common', quantity: 6 },
+        { itemId: 'food-rare', quantity: 4 },
+        { itemId: 'food-epic', quantity: 2 },
+        { itemId: 'food-legendary', quantity: idx < 3 ? 2 : 1 },
+        { itemId: 'evo-stone', quantity: idx < 3 ? 3 : 1 },
+      ].filter((x) => x.quantity > 0)
+
+      for (const it of items) {
+        await db
+          .insert(userPetInventory)
+          .values({ userId, itemId: it.itemId, quantity: it.quantity, updatedAt: now })
+          .onConflictDoNothing()
+      }
+
+      if (preset.primary.skinId !== 'none') {
+        await db
+          .insert(userPetSkins)
+          .values({ userId, skinId: preset.primary.skinId, unlockedAt: now, expiresAt: null })
+          .onConflictDoNothing()
+      }
+
+      const existingPets = await db.select({ id: userPets.id }).from(userPets).where(eq(userPets.userId, userId)).limit(1)
+      if (existingPets.length === 0) {
+        await db
+          .insert(userPets)
+          .values({
+            userId,
+            speciesId: preset.primary.speciesId,
+            level: preset.primary.level,
+            xp: 15,
+            stage: preset.primary.stage,
+            isActive: true,
+            equippedSkinId: preset.primary.skinId,
+            hatchedAt: now,
+            updatedAt: now,
+          })
+          .onConflictDoNothing()
+
+        if (preset.secondary) {
+          await db
+            .insert(userPets)
+            .values({
+              userId,
+              speciesId: preset.secondary.speciesId,
+              level: preset.secondary.level,
+              xp: 10,
+              stage: preset.secondary.stage,
+              isActive: false,
+              equippedSkinId: 'none',
+              hatchedAt: now,
+              updatedAt: now,
+            })
+            .onConflictDoNothing()
+        }
+      }
+
+      await db
+        .insert(userPetIncubators)
+        .values({
+          userId,
+          slotIndex: 0,
+          eggId: 'egg-common',
+          requiredPoints: 30,
+          startedAt: now,
+          bonusPoints: idx < 3 ? 30 : 15,
+        })
+        .onConflictDoNothing()
+    }
+
+    // 3. Insert each student + class membership + attempts + answers + reward points + pets
+    for (let sIdx = 0; sIdx < STUDENTS.length; sIdx++) {
+      const seed = STUDENTS[sIdx]!
       const [existingUser] = await db
         .select({ id: users.id, studentCode: users.studentCode })
         .from(users)
         .where(eq(users.email, seed.email))
         .limit(1)
       if (existingUser) {
+        await seedStudentPets(existingUser.id, sIdx, seed.rewardPoints)
         summary.push({
           studentCode: existingUser.studentCode ?? '(none)',
           fullName: seed.fullName,
@@ -280,7 +386,7 @@ async function main() {
           streakDays: seed.streakDays,
           latestScore: seed.scores.at(-1) ?? null,
           rewardPoints: seed.rewardPoints,
-          status: 'skipped (already exists)',
+          status: 'updated pets & points',
         })
         continue
       }
@@ -384,11 +490,13 @@ async function main() {
           await tx.insert(attemptAnswers).values(answerRows)
         }
 
-        return created.studentCode ?? code
+        return { id: created.id, studentCode: created.studentCode ?? code }
       })
 
+      await seedStudentPets(studentCode.id, sIdx, seed.rewardPoints)
+
       summary.push({
-        studentCode,
+        studentCode: studentCode.studentCode,
         fullName: seed.fullName,
         className: seed.className,
         streakDays: seed.streakDays,

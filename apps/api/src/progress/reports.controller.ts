@@ -55,10 +55,10 @@ export class ReportsController {
     return this.honorRewards.updateRewardConfig(user.id, parse(honorRewardConfigSchema, body), clientIp(req))
   }
 
-  @Roles('ADMIN')
+  @Roles('TEACHER', 'ADMIN')
   @Post('reports/honor/points')
   adjustPoints(@CurrentUser() user: AuthUser, @Body() body: unknown, @Req() req: Request) {
-    return this.honorRewards.adjustUserPoints(user.id, parse(adjustUserPointsSchema, body), clientIp(req))
+    return this.honorRewards.adjustUserPoints({ id: user.id, role: user.role }, parse(adjustUserPointsSchema, body), clientIp(req))
   }
 
   @Roles('ADMIN')

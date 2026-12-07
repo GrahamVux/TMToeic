@@ -7,7 +7,10 @@ import {
   XP_PER_CORRECT,
   assignPodiumPlaces,
   effectiveAvatarFrame,
+  effectivePetDisplayStage,
+  effectivePetSkin,
   getFrameDef,
+  getPetSpeciesDef,
   normalizeHonorRewardConfig,
   rankFromXp,
   streakBonusXp,
@@ -20,6 +23,10 @@ import {
   type HonorScope,
   type HonorScopedPeriodDto,
   type HonorSettlementDto,
+  type PetCompanionSummaryDto,
+  type PetSpeciesId,
+  type PetStage,
+  type Role,
   type SettlementWinnerDto,
   type StaffHonorDto,
 } from '@toeic/shared'
@@ -27,7 +34,7 @@ import { and, desc, eq, isNull, sql } from 'drizzle-orm'
 import { AuditService } from '../audit/audit.service'
 import { AppException } from '../common/app-exception'
 import { DB, type Db } from '../db/database.module'
-import { classTeachers, classes, honorSettlements, rewardPointLedger, siteSettings, userAvatarFrames, users } from '../db/schema'
+import { classMembers, classTeachers, classes, honorSettlements, rewardPointLedger, siteSettings, userAvatarFrames, userPetInventory, userPetSkins, userPets, users } from '../db/schema'
 
 const TZ = 'Asia/Ho_Chi_Minh'
 const TZ_SQL = sql.raw(`'${TZ}'`)
@@ -69,6 +76,7 @@ type RawMemberXp = {
   yearQ: number
   lifetimeQ: number
   streakDays: number
+  companionPet: PetCompanionSummaryDto | null
 }
 
 type HonorSnapshot = {
@@ -302,7 +310,11 @@ export class HonorRewardsService {
     return normalized
   }
 
-  async adjustUserPoints(actorId: string, input: AdjustUserPointsInput, ip?: string): Promise<{ userId: string; rewardPoints: number }> {
+  async adjustUserPoints(
+    actor: { id: string; role: Role },
+    input: AdjustUserPointsInput,
+    ip?: string,
+  ): Promise<{ userId: string; rewardPoints: number }> {
     const result = await this.db.transaction(async (tx) => {
       const [target] = await tx
         .select({ id: users.id, role: users.role, rewardPoints: users.rewardPoints })
@@ -310,6 +322,21 @@ export class HonorRewardsService {
         .where(eq(users.id, input.userId))
         .limit(1)
       if (!target || target.role !== 'STUDENT') throw AppException.notFound('Không tìm thấy học viên')
+
+      if (actor.role === 'TEACHER') {
+        if (input.delta <= 0) {
+          throw AppException.forbidden('Giáo viên chỉ có thể thưởng cộng điểm cho học viên.')
+        }
+        const [inClass] = await tx
+          .select({ userId: classMembers.userId })
+          .from(classMembers)
+          .innerJoin(classTeachers, eq(classTeachers.classId, classMembers.classId))
+          .where(and(eq(classMembers.userId, target.id), eq(classTeachers.userId, actor.id)))
+          .limit(1)
+        if (!inClass) {
+          throw AppException.forbidden('Bạn chỉ có thể thưởng cho học viên trong lớp mình phụ trách.')
+        }
+      }
 
       const nextPoints = Math.max(0, (target.rewardPoints ?? 0) + input.delta)
       const appliedDelta = nextPoints - (target.rewardPoints ?? 0)
@@ -319,14 +346,14 @@ export class HonorRewardsService {
         delta: appliedDelta,
         reason: input.reason,
         source: 'ADMIN',
-        actorId,
+        actorId: actor.id,
       })
       return { userId: target.id, rewardPoints: nextPoints, appliedDelta }
     })
 
     await this.audit.log({
       action: 'HONOR_POINTS_ADJUSTED',
-      actorId,
+      actorId: actor.id,
       entityType: 'user',
       entityId: input.userId,
       metadata: { delta: result.appliedDelta, reason: input.reason },
@@ -571,6 +598,32 @@ export class HonorRewardsService {
       daysByUser.set(r.user_id, list)
     }
 
+    const [activePetRows, petSkinRows] = await Promise.all([
+      this.db.select().from(userPets).where(eq(userPets.isActive, true)),
+      this.db.select().from(userPetSkins),
+    ])
+    const skinExpiryByKey = new Map<string, Date | null>()
+    for (const sk of petSkinRows) {
+      skinExpiryByKey.set(`${sk.userId}:${sk.skinId}`, sk.expiresAt ?? null)
+    }
+    const petByUser = new Map<string, PetCompanionSummaryDto>()
+    for (const p of activePetRows) {
+      const sp = getPetSpeciesDef(p.speciesId)
+      const key = `${p.userId}:${p.equippedSkinId}`
+      const equippedSkinId = skinExpiryByKey.has(key)
+        ? effectivePetSkin(p.equippedSkinId, skinExpiryByKey.get(key), now)
+        : 'none'
+      petByUser.set(p.userId, {
+        speciesId: p.speciesId as PetSpeciesId,
+        nickname: p.nickname,
+        level: p.level,
+        stage: p.stage as PetStage,
+        displayStage: effectivePetDisplayStage(p.stage, p.displayStage),
+        rarity: sp.rarity,
+        equippedSkinId,
+      })
+    }
+
     const students: RawMemberXp[] = studentRows.rows.map((r) => ({
       userId: r.user_id,
       name: r.name,
@@ -584,6 +637,7 @@ export class HonorRewardsService {
       yearQ: Number(r.year_q) * XP_PER_CORRECT + Number(r.year_g ?? 0),
       lifetimeQ: Number(r.lifetime_q) * XP_PER_CORRECT + Number(r.lifetime_g ?? 0),
       streakDays: computeStreakDays(daysByUser.get(r.user_id) ?? [], today),
+      companionPet: petByUser.get(r.user_id) ?? null,
     }))
 
     return {
@@ -639,6 +693,7 @@ export class HonorRewardsService {
       rank: rankFromXp(row.lifetimeQ),
       you: row.userId === viewerId,
       yours: row.classId ? yours.has(row.classId) : false,
+      ...(row.companionPet ? { companionPet: row.companionPet } : {}),
     }
   }
 
@@ -894,6 +949,8 @@ export class HonorRewardsService {
         periodXp: r.periodXp,
         points: tier.points,
         frameId: tier.frameId,
+        petSkinId: tier.petSkinId ?? 'none',
+        petEggId: tier.petEggId ?? null,
       }
     })
 
@@ -939,6 +996,42 @@ export class HonorRewardsService {
 
         if (w.frameId !== 'none') {
           await this.grantFrameTx(tx, w.userId, w.frameId, frameExpiresAt, params.settledAt)
+        }
+
+        if (w.petSkinId && w.petSkinId !== 'none') {
+          await tx
+            .insert(userPetSkins)
+            .values({
+              userId: w.userId,
+              skinId: w.petSkinId,
+              unlockedAt: params.settledAt,
+              expiresAt: frameExpiresAt,
+            })
+            .onConflictDoUpdate({
+              target: [userPetSkins.userId, userPetSkins.skinId],
+              set: {
+                unlockedAt: params.settledAt,
+                expiresAt: sql`case when ${userPetSkins.expiresAt} is null or excluded.expires_at is null then null else greatest(${userPetSkins.expiresAt}, excluded.expires_at) end`,
+              },
+            })
+        }
+
+        if (w.petEggId) {
+          await tx
+            .insert(userPetInventory)
+            .values({
+              userId: w.userId,
+              itemId: w.petEggId,
+              quantity: 1,
+              updatedAt: params.settledAt,
+            })
+            .onConflictDoUpdate({
+              target: [userPetInventory.userId, userPetInventory.itemId],
+              set: {
+                quantity: sql`${userPetInventory.quantity} + 1`,
+                updatedAt: params.settledAt,
+              },
+            })
         }
       }
 

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { AVATAR_FRAME_IDS } from './frames'
+import { PET_EGG_IDS, PET_SKIN_IDS, type PetCompanionSummaryDto, type PetEggId, type PetSkinId } from './pets'
 
 /** EXP from the first time a sentence pattern is answered correctly, plus Streak bonus and reward cycles. */
 
@@ -158,6 +159,8 @@ export type RewardTierConfig = {
   place: 1 | 2 | 3
   points: number
   frameId: (typeof AVATAR_FRAME_IDS)[number]
+  petSkinId?: PetSkinId
+  petEggId?: PetEggId | null
 }
 
 export type HonorRewardConfig = Record<HonorScope, Record<HonorPeriod, RewardTierConfig[]>>
@@ -165,36 +168,36 @@ export type HonorRewardConfig = Record<HonorScope, Record<HonorPeriod, RewardTie
 export const DEFAULT_HONOR_REWARD_CONFIG: HonorRewardConfig = {
   class: {
     week: [
-      { place: 1, points: 100, frameId: 'class-top1' },
-      { place: 2, points: 60, frameId: 'class-top2' },
-      { place: 3, points: 40, frameId: 'class-top3' },
+      { place: 1, points: 100, frameId: 'class-top1', petSkinId: 'skin-class-top1', petEggId: 'egg-rare' },
+      { place: 2, points: 60, frameId: 'class-top2', petSkinId: 'skin-class-top2', petEggId: 'egg-rare' },
+      { place: 3, points: 40, frameId: 'class-top3', petSkinId: 'skin-class-top3', petEggId: 'egg-common' },
     ],
     month: [
-      { place: 1, points: 300, frameId: 'class-top1' },
-      { place: 2, points: 200, frameId: 'class-top2' },
-      { place: 3, points: 120, frameId: 'class-top3' },
+      { place: 1, points: 300, frameId: 'class-top1', petSkinId: 'skin-class-top1', petEggId: 'egg-epic' },
+      { place: 2, points: 200, frameId: 'class-top2', petSkinId: 'skin-class-top2', petEggId: 'egg-rare' },
+      { place: 3, points: 120, frameId: 'class-top3', petSkinId: 'skin-class-top3', petEggId: 'egg-rare' },
     ],
     year: [
-      { place: 1, points: 1000, frameId: 'class-top1' },
-      { place: 2, points: 600, frameId: 'class-top2' },
-      { place: 3, points: 400, frameId: 'class-top3' },
+      { place: 1, points: 1000, frameId: 'class-top1', petSkinId: 'skin-class-top1', petEggId: 'egg-legendary' },
+      { place: 2, points: 600, frameId: 'class-top2', petSkinId: 'skin-class-top2', petEggId: 'egg-epic' },
+      { place: 3, points: 400, frameId: 'class-top3', petSkinId: 'skin-class-top3', petEggId: 'egg-epic' },
     ],
   },
   center: {
     week: [
-      { place: 1, points: 250, frameId: 'center-top1' },
-      { place: 2, points: 150, frameId: 'center-top2' },
-      { place: 3, points: 100, frameId: 'center-top3' },
+      { place: 1, points: 250, frameId: 'center-top1', petSkinId: 'skin-center-top1', petEggId: 'egg-epic' },
+      { place: 2, points: 150, frameId: 'center-top2', petSkinId: 'skin-center-top2', petEggId: 'egg-rare' },
+      { place: 3, points: 100, frameId: 'center-top3', petSkinId: 'skin-center-top3', petEggId: 'egg-rare' },
     ],
     month: [
-      { place: 1, points: 800, frameId: 'center-top1' },
-      { place: 2, points: 500, frameId: 'center-top2' },
-      { place: 3, points: 300, frameId: 'center-top3' },
+      { place: 1, points: 800, frameId: 'center-top1', petSkinId: 'skin-center-top1', petEggId: 'egg-legendary' },
+      { place: 2, points: 500, frameId: 'center-top2', petSkinId: 'skin-center-top2', petEggId: 'egg-epic' },
+      { place: 3, points: 300, frameId: 'center-top3', petSkinId: 'skin-center-top3', petEggId: 'egg-epic' },
     ],
     year: [
-      { place: 1, points: 2500, frameId: 'center-top1' },
-      { place: 2, points: 1500, frameId: 'center-top2' },
-      { place: 3, points: 1000, frameId: 'center-top3' },
+      { place: 1, points: 2500, frameId: 'center-top1', petSkinId: 'skin-center-top1', petEggId: 'egg-legendary' },
+      { place: 2, points: 1500, frameId: 'center-top2', petSkinId: 'skin-center-top2', petEggId: 'egg-epic' },
+      { place: 3, points: 1000, frameId: 'center-top3', petSkinId: 'skin-center-top3', petEggId: 'egg-epic' },
     ],
   },
 }
@@ -203,6 +206,8 @@ const tierConfigSchema = z.object({
   place: z.union([z.literal(1), z.literal(2), z.literal(3)]),
   points: z.number().int().min(0).max(100_000),
   frameId: z.enum(AVATAR_FRAME_IDS),
+  petSkinId: z.enum(PET_SKIN_IDS).optional(),
+  petEggId: z.enum(PET_EGG_IDS).nullable().optional(),
 })
 
 const periodConfigSchema = z.array(tierConfigSchema).length(3)
@@ -227,23 +232,32 @@ function cloneDefaultConfig(): HonorRewardConfig {
   }
 }
 
-/** Merges stored JSONB config safely with defaults so legacy null/partial (2-period) rows never break. */
+/** Merges stored JSONB config safely with defaults so legacy null/partial (2-period or pre-pet) rows never break. */
 export function normalizeHonorRewardConfig(raw: unknown): HonorRewardConfig {
   const parsed = honorRewardConfigSchema.safeParse(raw)
   if (!parsed.success) {
     return cloneDefaultConfig()
   }
-  const sortTiers = (list: RewardTierConfig[]) => [1, 2, 3].map((p) => ({ ...(list.find((t) => t.place === p) ?? list[p - 1]!) }))
+  const sortTiers = (list: RewardTierConfig[], defaults: RewardTierConfig[]) =>
+    ([1, 2, 3] as const).map((p) => {
+      const def = defaults.find((d) => d.place === p)!
+      const cur = list.find((t) => t.place === p) ?? list[p - 1]!
+      return {
+        ...cur,
+        petSkinId: cur.petSkinId ?? def.petSkinId,
+        petEggId: cur.petEggId === undefined ? def.petEggId : cur.petEggId,
+      }
+    })
   return {
     class: {
-      week: sortTiers(parsed.data.class.week),
-      month: sortTiers(parsed.data.class.month),
-      year: sortTiers(parsed.data.class.year ?? DEFAULT_HONOR_REWARD_CONFIG.class.year),
+      week: sortTiers(parsed.data.class.week, DEFAULT_HONOR_REWARD_CONFIG.class.week),
+      month: sortTiers(parsed.data.class.month, DEFAULT_HONOR_REWARD_CONFIG.class.month),
+      year: sortTiers(parsed.data.class.year ?? DEFAULT_HONOR_REWARD_CONFIG.class.year, DEFAULT_HONOR_REWARD_CONFIG.class.year),
     },
     center: {
-      week: sortTiers(parsed.data.center.week),
-      month: sortTiers(parsed.data.center.month),
-      year: sortTiers(parsed.data.center.year ?? DEFAULT_HONOR_REWARD_CONFIG.center.year),
+      week: sortTiers(parsed.data.center.week, DEFAULT_HONOR_REWARD_CONFIG.center.week),
+      month: sortTiers(parsed.data.center.month, DEFAULT_HONOR_REWARD_CONFIG.center.month),
+      year: sortTiers(parsed.data.center.year ?? DEFAULT_HONOR_REWARD_CONFIG.center.year, DEFAULT_HONOR_REWARD_CONFIG.center.year),
     },
   }
 }
@@ -276,6 +290,7 @@ export type HonorEntryDto = {
   rank: HonorRankDto
   you: boolean
   yours: boolean
+  companionPet?: PetCompanionSummaryDto | null
 }
 
 export type HonorScopedPeriodDto = {
@@ -323,6 +338,8 @@ export type SettlementWinnerDto = {
   periodXp: number
   points: number
   frameId: string
+  petSkinId?: string
+  petEggId?: string | null
 }
 
 export type HonorSettlementDto = {
@@ -354,7 +371,7 @@ export type UnlockedFrameDto = {
   expiresAt: string | null
 }
 
-export type PointLedgerSource = 'AUTO_WEEK' | 'AUTO_MONTH' | 'AUTO_YEAR' | 'STREAK' | 'ADMIN'
+export type PointLedgerSource = 'AUTO_WEEK' | 'AUTO_MONTH' | 'AUTO_YEAR' | 'STREAK' | 'ADMIN' | 'PET_SHOP'
 
 export type PointLedgerEntryDto = {
   id: string

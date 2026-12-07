@@ -811,6 +811,102 @@ export const rewardPointLedger = pgTable(
   (t) => [index('reward_point_ledger_user_idx').on(t.userId, t.createdAt)],
 ).enableRLS()
 
+// ====================================================================== Pet raising system
+export const userPetInventory = pgTable(
+  'user_pet_inventory',
+  {
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    itemId: text('item_id').notNull(),
+    quantity: integer('quantity').notNull().default(0),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.itemId] })],
+).enableRLS()
+
+export const userPets = pgTable(
+  'user_pets',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    speciesId: text('species_id').notNull(),
+    nickname: text('nickname'),
+    level: integer('level').notNull().default(1),
+    xp: integer('xp').notNull().default(0),
+    stage: integer('stage').notNull().default(1),
+    displayStage: integer('display_stage'),
+    isActive: boolean('is_active').notNull().default(false),
+    equippedSkinId: text('equipped_skin_id').notNull().default('none'),
+    hatchedAt: timestamp('hatched_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('user_pets_user_species_uq').on(t.userId, t.speciesId),
+    uniqueIndex('user_pets_one_active_uq')
+      .on(t.userId)
+      .where(sql`${t.isActive} = true`),
+  ],
+).enableRLS()
+
+export const userPetIncubators = pgTable(
+  'user_pet_incubators',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    slotIndex: integer('slot_index').notNull(),
+    eggId: text('egg_id').notNull(),
+    requiredPoints: integer('required_points').notNull(),
+    startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
+    bonusPoints: integer('bonus_points').notNull().default(0),
+  },
+  (t) => [uniqueIndex('user_pet_incubators_slot_uq').on(t.userId, t.slotIndex)],
+).enableRLS()
+
+export const userPetSkins = pgTable(
+  'user_pet_skins',
+  {
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    skinId: text('skin_id').notNull(),
+    unlockedAt: timestamp('unlocked_at', { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.skinId] })],
+).enableRLS()
+
+export const userPetQuestClaims = pgTable(
+  'user_pet_quest_claims',
+  {
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    questId: text('quest_id').notNull(),
+    cycleKey: text('cycle_key').notNull(),
+    claimedAt: timestamp('claimed_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.questId, t.cycleKey] })],
+).enableRLS()
+
+export const userPetShopPurchases = pgTable(
+  'user_pet_shop_purchases',
+  {
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    itemId: text('item_id').notNull(),
+    weekKey: text('week_key').notNull(),
+    quantity: integer('quantity').notNull().default(0),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.itemId, t.weekKey] })],
+).enableRLS()
+
 export type ExamRow = typeof exams.$inferSelect
 export type AttemptRow = typeof attempts.$inferSelect
 export type AssignmentRow = typeof assignments.$inferSelect

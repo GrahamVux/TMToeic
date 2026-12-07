@@ -225,6 +225,20 @@
       "when": 1794300000000,
       "tag": "0032_student_theme_permissions",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1794400000000,
+      "tag": "0033_pet_system",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1794500000000,
+      "tag": "0034_pet_display_stage",
+      "breakpoints": true
     }
   ]
 }
