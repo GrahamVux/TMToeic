@@ -142,15 +142,38 @@ export const updateTeacherPermissionsSchema = z.object({
 })
 export type UpdateTeacherPermissionsInput = z.infer<typeof updateTeacherPermissionsSchema>
 
+export const USER_SORT_FIELDS = ['createdAt', 'fullName', 'studentCode', 'targetScore', 'status'] as const
+export type UserSortField = (typeof USER_SORT_FIELDS)[number]
+export const SORT_DIRS = ['asc', 'desc'] as const
+export type SortDir = (typeof SORT_DIRS)[number]
+
 export const listUsersQuerySchema = z.object({
   role: z.enum(ROLES).optional(),
   status: z.enum(USER_STATUSES).optional(),
+  pendingFirstLogin: z.enum(['true', 'false']).optional(),
   q: z.string().trim().max(64).optional(),
   classId: z.string().uuid().optional(),
+  sortBy: z.enum(USER_SORT_FIELDS).optional(),
+  sortDir: z.enum(SORT_DIRS).optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
 })
 export type ListUsersQuery = z.infer<typeof listUsersQuerySchema>
+
+export const exportStudentsQuerySchema = listUsersQuerySchema.omit({ page: true, pageSize: true })
+export type ExportStudentsQuery = z.infer<typeof exportStudentsQuerySchema>
+
+export const bulkUserStatusSchema = z.object({
+  userIds: z.array(z.string().uuid()).min(1).max(100),
+  status: z.enum(USER_STATUSES),
+})
+export type BulkUserStatusInput = z.infer<typeof bulkUserStatusSchema>
+
+export const bulkAssignClassSchema = z.object({
+  userIds: z.array(z.string().uuid()).min(1).max(100),
+  classId: z.string().uuid(),
+})
+export type BulkAssignClassInput = z.infer<typeof bulkAssignClassSchema>
 
 /** Public user shape returned by the API — never contains password hash. */
 export type UserDto = {

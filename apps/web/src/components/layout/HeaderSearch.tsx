@@ -37,7 +37,6 @@ export function HeaderSearch() {
   const wrapRef = useRef<HTMLDivElement>(null)
   const mobilePanelRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
-  const mobileInputRef = useRef<HTMLInputElement>(null)
   const navigate = useNavigate()
 
   // Real published exams, fetched only once the search box is opened.
@@ -61,9 +60,8 @@ export function HeaderSearch() {
 
   useEffect(() => {
     if (!open) return
-    const target = isDesktop ? inputRef.current : mobileInputRef.current
-    target?.focus()
-  }, [open, isDesktop])
+    inputRef.current?.focus()
+  }, [open])
 
   useEffect(() => {
     function onDown(e: MouseEvent) {
@@ -97,8 +95,7 @@ export function HeaderSearch() {
       setOpen(true)
       return
     }
-    if (isDesktop) inputRef.current?.focus()
-    else close()
+    close()
   }
 
   const resultsPanel = (
@@ -113,29 +110,27 @@ export function HeaderSearch() {
           : 'fixed inset-x-3 top-[4.5rem] z-50 w-auto',
       )}
     >
-      {!isDesktop ? (
-        <div className="flex items-center gap-2 border-b border-gold/20 p-2.5">
-          <Search className="size-4 shrink-0 text-gold-deep" />
-          <input
-            ref={mobileInputRef}
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && results[0]) go(results[0])
-            }}
-            placeholder="Tìm trang, đề thi…"
-            className="h-9 min-w-0 flex-1 bg-transparent text-sm text-ink outline-none placeholder:text-ink/55"
-          />
-          <button
-            type="button"
-            aria-label="Đóng tìm kiếm"
-            onClick={close}
-            className="flex size-8 shrink-0 items-center justify-center rounded-full text-ink-soft hover:bg-paper hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50"
-          >
-            <X className="size-4" />
-          </button>
-        </div>
-      ) : null}
+      <div className="flex items-center gap-2 border-b border-gold/20 p-2.5">
+        <Search className="size-4 shrink-0 text-gold-deep" />
+        <input
+          ref={inputRef}
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && results[0]) go(results[0])
+          }}
+          placeholder="Tìm trang, đề thi…"
+          className="h-9 min-w-0 flex-1 bg-transparent text-sm text-ink outline-none placeholder:text-ink/55"
+        />
+        <button
+          type="button"
+          aria-label="Đóng tìm kiếm"
+          onClick={close}
+          className="flex size-8 shrink-0 items-center justify-center rounded-full text-ink-soft hover:bg-paper hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50"
+        >
+          <X className="size-4" />
+        </button>
+      </div>
       <p className="px-4 pt-3 pb-1 text-[13px] font-semibold tracking-[0.06em] text-gold-deep uppercase">
         {q.trim() ? 'Kết quả' : 'Gợi ý'}
       </p>
@@ -162,50 +157,20 @@ export function HeaderSearch() {
   )
 
   return (
-    <div ref={wrapRef} className="relative">
-      <div
+    <div ref={wrapRef} className="relative shrink-0">
+      <button
+        type="button"
+        aria-label="Tìm kiếm"
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        onClick={onTriggerClick}
         className={cn(
-          'flex h-10 w-10 items-center overflow-hidden rounded-full border bg-cream transition-[width,border-color,box-shadow] duration-300 ease-out',
-          open
-            ? 'border-gold-deep ring-2 ring-button/20 sm:w-56 xl:w-72'
-            : 'border-gold/40 hover:border-gold-deep',
+          'flex size-10 shrink-0 items-center justify-center rounded-full border bg-cream text-ink-soft transition hover:border-gold-deep hover:text-gold-deep focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50',
+          open ? 'border-gold-deep text-gold-deep ring-2 ring-button/20' : 'border-gold/40',
         )}
       >
-        <button
-          type="button"
-          aria-label="Tìm kiếm"
-          aria-expanded={open}
-          aria-haspopup="dialog"
-          onClick={onTriggerClick}
-          className="flex size-10 shrink-0 items-center justify-center text-ink-soft hover:text-gold-deep focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50"
-        >
-          <Search className="size-4" />
-        </button>
-        <input
-          ref={inputRef}
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && results[0]) go(results[0])
-          }}
-          tabIndex={open && isDesktop ? 0 : -1}
-          placeholder="Tìm trang, đề thi…"
-          className={cn(
-            'hidden h-full min-w-0 flex-1 bg-transparent pr-1 text-[15px] text-ink outline-none placeholder:text-ink/60 sm:block',
-            !open && 'pointer-events-none opacity-0',
-          )}
-        />
-        {open && (
-          <button
-            type="button"
-            aria-label="Đóng tìm kiếm"
-            onClick={close}
-            className="mr-1 hidden size-9 shrink-0 items-center justify-center rounded-full text-ink-soft hover:bg-teal-soft hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50 sm:flex"
-          >
-            <X className="size-3.5" />
-          </button>
-        )}
-      </div>
+        <Search className="size-4" />
+      </button>
 
       {open ? (isDesktop || typeof document === 'undefined' ? resultsPanel : createPortal(resultsPanel, document.body)) : null}
     </div>

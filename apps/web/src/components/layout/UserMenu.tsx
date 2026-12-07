@@ -19,6 +19,7 @@ type Props = {
   avatarFrame?: string | null
   settingsPath?: string
   menuItems?: UserMenuItem[]
+  compactBelow?: 'sm' | 'xl'
   onSignOut: () => void
 }
 
@@ -26,7 +27,7 @@ type Props = {
  * Menu tài khoản: mở bằng click (ổn định trên cả touch) và cũng mở khi hover.
  * Có "cầu nối" (pt-2) giữa nút và popup để con trỏ không bị mất hover khi di chuột xuống.
  */
-export function UserMenu({ name, code, subtitle, avatarUrl, avatarFrame, settingsPath = '/settings', menuItems, onSignOut }: Props) {
+export function UserMenu({ name, code, subtitle, avatarUrl, avatarFrame, settingsPath = '/settings', menuItems, compactBelow = 'sm', onSignOut }: Props) {
   const [hovered, setHovered] = useState(false)
   const [pinned, setPinned] = useState(false)
   const [isDesktop, setIsDesktop] = useState(() =>
@@ -151,16 +152,17 @@ export function UserMenu({ name, code, subtitle, avatarUrl, avatarFrame, setting
         aria-expanded={open}
         onClick={onToggleClick}
         className={cn(
-          'flex min-h-10 items-center gap-1.5 rounded-full border bg-cream p-1 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50 sm:gap-2 sm:py-1 sm:pr-3 sm:pl-1.5',
+          'flex min-h-10 items-center gap-1.5 rounded-full border bg-cream p-1 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50',
+          compactBelow === 'xl' ? 'xl:gap-2 xl:py-1 xl:pr-3 xl:pl-1.5' : 'sm:gap-2 sm:py-1 sm:pr-3 sm:pl-1.5',
           open ? 'border-gold-deep shadow-sm' : 'border-gold/35 hover:border-gold-deep/60',
         )}
       >
         <AccountAvatar name={name} url={avatarUrl} frameId={avatarFrame} className="size-7 text-[13px]" />
-        <span className="hidden text-left leading-none sm:block">
-          <span className="block whitespace-nowrap text-[14px] font-semibold text-ink">{name}</span>
-          {subLabel ? <span className="mt-0.5 block whitespace-nowrap text-[12px] text-gold-deep">{subLabel}</span> : null}
+        <span className={cn('hidden text-left leading-none', compactBelow === 'xl' ? 'xl:block' : 'sm:block')}>
+          <span className="block max-w-[132px] truncate whitespace-nowrap text-[14px] font-semibold text-ink">{name}</span>
+          {subLabel ? <span className="mt-0.5 block max-w-[132px] truncate whitespace-nowrap text-[12px] text-gold-deep">{subLabel}</span> : null}
         </span>
-        <ChevronDown className={cn('hidden size-3.5 text-ink-soft transition-transform sm:block', open && 'rotate-180')} />
+        <ChevronDown className={cn('hidden size-3.5 text-ink-soft transition-transform', compactBelow === 'xl' ? 'xl:block' : 'sm:block', open && 'rotate-180')} />
       </button>
 
       {open ? (isDesktop || typeof document === 'undefined' ? menuPanel : createPortal(menuPanel, document.body)) : null}

@@ -43,6 +43,27 @@ export class ReportsController {
     return this.progress.examReport(user.role === 'TEACHER' ? user.id : undefined)
   }
 
+  /** Per-part question & student breakdown for one exam. Teachers only see students in their own classes. */
+  @Get('reports/exams/:examId/parts/:partCode')
+  examPartDetail(
+    @CurrentUser() user: AuthUser,
+    @Param('examId', new ParseUUIDPipe()) examId: string,
+    @Param('partCode') partCode: string,
+  ) {
+    assertTeacherGrant(user, 'viewProgress')
+    return this.progress.examPartDetail(examId, partCode, user.role === 'TEACHER' ? user.id : undefined)
+  }
+
+  /** Whole-exam score distribution, question stats, and student breakdown. Teachers only see students in their own classes. */
+  @Get('reports/exams/:examId/analysis')
+  examAnalysis(
+    @CurrentUser() user: AuthUser,
+    @Param('examId', new ParseUUIDPipe()) examId: string,
+  ) {
+    assertTeacherGrant(user, 'viewProgress')
+    return this.progress.examAnalysis(examId, user.role === 'TEACHER' ? user.id : undefined)
+  }
+
   /** Class boards the viewer may see, plus the center-wide ranking and settlements. */
   @Get('reports/honor')
   honor(@CurrentUser() user: AuthUser) {

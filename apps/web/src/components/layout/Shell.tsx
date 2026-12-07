@@ -8,6 +8,7 @@ import { FrameWardrobeModal } from '@/features/honor/FrameWardrobeModal'
 import { useColorMode, useSite } from '@/features/site/SiteSettingsProvider'
 import { BugReportWidget } from '@/features/bugs/BugReportWidget'
 import { useBugReportSummary } from '@/features/bugs/bugs.queries'
+import { HeaderPet } from '@/features/pets/HeaderPet'
 import { BarChart3, BookOpen, Bug, ChevronDown, ClipboardList, Coins, Eye, Library, LogOut, Menu, MoreHorizontal, Settings, Sparkles, Trophy, UserRound, Users, X } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
@@ -52,7 +53,7 @@ function useScrollHeaderVisible(pinned: boolean, headerRef: RefObject<HTMLElemen
   return hidden
 }
 
-export function BrandMark({ compact = false }: { compact?: boolean }) {
+export function BrandMark({ compact = false, textFrom = 'sm' }: { compact?: boolean; textFrom?: 'sm' | 'xl' }) {
   const site = useSite()
   return (
     <div className="flex shrink-0 items-center gap-2.5">
@@ -62,7 +63,7 @@ export function BrandMark({ compact = false }: { compact?: boolean }) {
         className="size-10 shrink-0 rounded-full bg-cream object-contain ring-1 ring-ink/8 shadow-[0_2px_8px_rgba(20,56,153,0.16)]"
       />
       {!compact && (
-        <div className="hidden sm:block">
+        <div className={textFrom === 'xl' ? 'hidden xl:block' : 'hidden sm:block'}>
           <p className="font-[family-name:var(--font-display)] text-[17px] font-bold leading-tight tracking-tight text-ink">{site.brandName}</p>
           <p className="mt-0.5 text-[13px] font-semibold tracking-[0.06em] text-crimson uppercase">{site.slogan}</p>
         </div>
@@ -183,11 +184,11 @@ export function StudentShell({ children }: { children: ReactNode }) {
       >
         <div aria-hidden="true" className="h-[3px] w-full bg-linear-to-r from-button via-navy to-crimson" />
         {/* ─── Main row: fixed height 64px ─── */}
-        <div className="mx-auto flex h-16 max-w-7xl items-center gap-2 px-3 sm:gap-2.5 sm:px-6 xl:gap-3.5">
+        <div className="mx-auto flex h-16 max-w-[1400px] items-center gap-2 px-3 sm:gap-2.5 sm:px-6 xl:gap-3">
 
           {/* Logo */}
           <Link to="/dashboard" className="flex shrink-0 cursor-pointer items-center rounded-full no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50">
-            <BrandMark />
+            <BrandMark textFrom="xl" />
           </Link>
 
           {/* Divider */}
@@ -201,7 +202,7 @@ export function StudentShell({ children }: { children: ReactNode }) {
                 to={item.to}
                 className={({ isActive }) =>
                   cn(
-                    'flex shrink-0 items-center whitespace-nowrap rounded-full px-2.5 py-1.5 text-[15px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50 xl:px-3',
+                    'flex shrink-0 items-center whitespace-nowrap rounded-full px-2.5 py-1.5 text-[14px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50 2xl:px-3 2xl:text-[15px]',
                     isActive
                       ? 'bg-button text-button-ink'
                       : 'text-ink-soft hover:bg-teal-soft hover:text-ink',
@@ -221,7 +222,7 @@ export function StudentShell({ children }: { children: ReactNode }) {
                 type="button"
                 aria-expanded={moreOpen}
                 className={cn(
-                  'flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1.5 text-[15px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50 xl:px-3',
+                  'flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1.5 text-[14px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50 2xl:px-3 2xl:text-[15px]',
                   moreActive || moreOpen ? 'bg-button text-button-ink' : 'text-ink-soft hover:bg-teal-soft hover:text-ink',
                 )}
                 onClick={() => setMoreOpen((v) => !v)}
@@ -262,10 +263,10 @@ export function StudentShell({ children }: { children: ReactNode }) {
 
             {site.backgroundMode === 'sky' ? null : (
               <>
-                <span className="inline-flex sm:hidden">
+                <span className="inline-flex 2xl:hidden">
                   <DarkModeSwitch variant="icon" checked={colorMode === 'dark'} onToggle={toggleColorMode} />
                 </span>
-                <span className="hidden sm:inline-flex">
+                <span className="hidden 2xl:inline-flex">
                   <DarkModeSwitch variant="compact" checked={colorMode === 'dark'} onToggle={toggleColorMode} />
                 </span>
               </>
@@ -280,8 +281,13 @@ export function StudentShell({ children }: { children: ReactNode }) {
               title="Ví điểm thưởng & Kho khung viền (Đổi quà sắp mở)"
             >
               <Coins className="size-3.5 text-warn" />
-              <span className="tabular-nums">{(user?.rewardPoints ?? 0).toLocaleString('vi-VN')} điểm</span>
+              <span className="tabular-nums">
+                {(user?.rewardPoints ?? 0).toLocaleString('vi-VN')}
+                <span className="hidden xl:inline"> điểm</span>
+              </span>
             </button>
+
+            <HeaderPet to="/pets" className="hidden sm:inline-flex" />
 
             {/* Tài khoản: cài đặt + đăng xuất */}
             <UserMenu
@@ -289,6 +295,7 @@ export function StudentShell({ children }: { children: ReactNode }) {
               code={user?.studentCode ?? user?.username ?? ''}
               avatarUrl={user?.avatarUrl}
               avatarFrame={user?.avatarFrame}
+              compactBelow="xl"
               onSignOut={() => void signOut()}
             />
 
@@ -539,6 +546,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
                 </span>
               </>
             )}
+            {user?.role === 'ADMIN' ? <HeaderPet to="/admin/pets" className="hidden sm:inline-flex" /> : null}
             <UserMenu
               name={user?.fullName ?? ''}
               subtitle={roleLabel}

@@ -38,6 +38,7 @@
   --color-button-ink: #ffffff;
   --color-button-hover: #0f2b78;
   --color-button-soft: #e6ecf8;
+  --color-row-hover: #dce7fa;
   --color-amber: #143899;
   --color-amber-soft: #e6ecf8;
   --color-amber-deep: #0f2b78;
@@ -109,6 +110,7 @@ html[data-theme="dark"] {
   --color-gold-deep: #7dd3fc;
   --color-teal: #7dd3fc;
   --color-button-soft: #132238;
+  --color-row-hover: rgba(147, 197, 253, 0.22);
   --color-teal-soft: #132334;
   --color-coral: #fb7185;
   --color-olive: #2dd4bf;

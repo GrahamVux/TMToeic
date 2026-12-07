@@ -42,12 +42,14 @@ export function PetModelViewer({
   stage,
   skinId = 'none',
   size = 'md',
+  interactive = true,
   className,
 }: {
   speciesId: PetSpeciesId | string
   stage: PetStage
   skinId?: PetSkinId | string
-  size?: 'sm' | 'md' | 'lg'
+  size?: 'xs' | 'sm' | 'md' | 'lg'
+  interactive?: boolean
   className?: string
 }) {
   const species = getPetSpeciesDef(speciesId)
@@ -55,6 +57,10 @@ export function PetModelViewer({
   const filename = petModelFilename(species.id, stage)
   const [modelSrc, setModelSrc] = useState<string | null>(null)
   const [viewerReady, setViewerReady] = useState(modelViewerLoaded)
+  const reducedMotion =
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      : false
 
   useEffect(() => {
     let alive = true
@@ -78,32 +84,47 @@ export function PetModelViewer({
     }
   }, [filename, species.id, stage])
 
-  const dim = size === 'sm' ? 'h-24 w-24' : size === 'lg' ? 'h-56 w-56 sm:h-64 sm:w-64' : 'h-36 w-36'
+  const isMini = size === 'xs'
+  const dim =
+    isMini
+      ? 'size-10 rounded-full overflow-hidden'
+      : size === 'sm'
+        ? 'h-24 w-24 rounded-3xl'
+        : size === 'lg'
+          ? 'h-56 w-56 rounded-3xl sm:h-64 sm:w-64'
+          : 'h-36 w-36 rounded-3xl'
   const hasSkin = skin.id !== 'none'
 
   return (
     <div
       className={cn(
-        'relative flex shrink-0 items-center justify-center rounded-3xl transition-transform duration-300',
+        'relative flex shrink-0 items-center justify-center transition-transform duration-300',
         dim,
         className,
       )}
       style={{
         background: `radial-gradient(circle at 50% 42%, ${species.palette.glow}, transparent 72%)`,
-        boxShadow: hasSkin ? `0 0 0 2px ${skin.ring}, 0 12px 32px -12px ${skin.ring}` : undefined,
+        boxShadow: hasSkin
+          ? isMini
+            ? `0 0 0 1.5px ${skin.ring}`
+            : `0 0 0 2px ${skin.ring}, 0 12px 32px -12px ${skin.ring}`
+          : undefined,
       }}
     >
       {/* Exclusive Leaderboard Skin Aura Ring */}
       {hasSkin ? (
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-1.5 rounded-[1.35rem] border-2 border-dashed opacity-75"
+          className={cn(
+            'pointer-events-none absolute border-dashed opacity-75',
+            isMini ? 'inset-0.5 rounded-full border' : 'inset-1.5 rounded-[1.35rem] border-2',
+          )}
           style={{ borderColor: skin.ring }}
         />
       ) : null}
 
       {/* Exclusive Leaderboard Skin Crown / Crest */}
-      {hasSkin && skin.badge ? (
+      {!isMini && hasSkin && skin.badge ? (
         <span
           aria-hidden="true"
           className="pointer-events-none absolute -top-2.5 right-2 z-20 flex size-7 items-center justify-center rounded-full border bg-cream text-sm shadow-sm"
@@ -118,12 +139,14 @@ export function PetModelViewer({
         <model-viewer
           src={modelSrc}
           alt={`${species.stages[stage - 1].name} (Bậc ${stage})`}
-          camera-controls
-          auto-rotate
-          shadow-intensity="1"
+          camera-controls={interactive ? true : undefined}
+          auto-rotate={interactive || !reducedMotion ? true : undefined}
+          disable-zoom={!interactive ? true : undefined}
+          rotation-per-second={!interactive ? '24deg' : undefined}
+          shadow-intensity={interactive ? '1' : '0.6'}
           exposure={modelSrc.includes('/models-raw/') ? '1.05' : '1'}
           interaction-prompt="none"
-          className="relative z-10 h-full w-full"
+          className={cn('relative z-10 h-full w-full', !interactive && 'pointer-events-none')}
         />
       ) : (
         <ProceduralPetFigure speciesId={species.id} stage={stage} skinRing={hasSkin ? skin.ring : null} />

@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common'
-import { effectiveAvatarFrame, type AssignClassInput, type ClassSummaryDto, type ClassTeacherDto, type CreateClassInput, type RenameClassInput, type SetClassClosedInput, type SetClassTeachersInput } from '@toeic/shared'
+import { effectiveAvatarFrame, type AssignClassInput, type BulkAssignClassInput, type ClassSummaryDto, type ClassTeacherDto, type CreateClassInput, type RenameClassInput, type SetClassClosedInput, type SetClassTeachersInput } from '@toeic/shared'
 import { and, asc, eq, inArray, sql } from 'drizzle-orm'
 import { AppException } from '../common/app-exception'
 import { DB, type Db } from '../db/database.module'
@@ -53,6 +53,25 @@ export class ClassesService {
       .insert(classMembers)
       .values({ classId: input.classId, userId: input.userId })
       .onConflictDoUpdate({ target: classMembers.userId, set: { classId: input.classId } })
+  }
+
+  async bulkAssign(input: BulkAssignClassInput): Promise<{ updated: number }> {
+    const userIds = [...new Set(input.userIds)]
+    const [room] = await this.db.select({ id: classes.id, closedAt: classes.closedAt }).from(classes).where(eq(classes.id, input.classId)).limit(1)
+    if (!room) throw AppException.notFound('Không tìm thấy lớp')
+    if (room.closedAt) throw AppException.conflict('Lớp đã đóng, không thêm học viên.')
+    const found = await this.db
+      .select({ id: users.id })
+      .from(users)
+      .where(and(inArray(users.id, userIds), eq(users.role, 'STUDENT')))
+    if (found.length !== userIds.length) throw AppException.badRequest('Chỉ có thể chuyển lớp cho tài khoản học viên hợp lệ')
+    await this.db.transaction(async (tx) => {
+      await tx
+        .insert(classMembers)
+        .values(userIds.map((userId) => ({ classId: input.classId, userId })))
+        .onConflictDoUpdate({ target: classMembers.userId, set: { classId: input.classId } })
+    })
+    return { updated: userIds.length }
   }
 
   /** Replaces the teachers who may add and manage students of this class. */

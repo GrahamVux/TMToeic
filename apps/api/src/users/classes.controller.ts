@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Put } from '@nestjs/common'
-import { assignClassSchema, createClassBodySchema, renameClassSchema, setClassClosedSchema, setClassTeachersSchema } from '@toeic/shared'
+import { assignClassSchema, bulkAssignClassSchema, createClassBodySchema, renameClassSchema, setClassClosedSchema, setClassTeachersSchema } from '@toeic/shared'
 import { CurrentUser, Roles, type AuthUser } from '../common/decorators'
 import { parse } from '../common/zod'
 import { ClassesService } from './classes.service'
@@ -31,6 +31,12 @@ export class ClassesController {
   async assign(@Body() body: unknown) {
     await this.classes.assign(parse(assignClassSchema, body))
     return { ok: true }
+  }
+
+  @Roles('ADMIN')
+  @Put('members/bulk')
+  bulkAssign(@Body() body: unknown) {
+    return this.classes.bulkAssign(parse(bulkAssignClassSchema, body))
   }
 
   @Roles('ADMIN')

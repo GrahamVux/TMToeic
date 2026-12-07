@@ -1,5 +1,5 @@
 import { api } from '@/lib/api'
-import type { AttemptSummaryDto, ClassReportDto, ExamReportDto, StaffHonorDto, StudentProgressDto } from '@toeic/shared'
+import type { AttemptSummaryDto, ClassReportDto, ExamAnalysisDto, ExamPartDetailDto, ExamReportDto, StaffHonorDto, StudentProgressDto } from '@toeic/shared'
 import { useQuery } from '@tanstack/react-query'
 
 export function useMyProgress() {
@@ -25,6 +25,22 @@ export function useClassReport() {
 
 export function useExamReport() {
   return useQuery({ queryKey: ['reports', 'exams'], queryFn: () => api<ExamReportDto>('/reports/exams'), refetchOnMount: 'always' })
+}
+
+export function useExamPartDetail(examId: string, partCode: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['reports', 'exams', examId, 'parts', partCode],
+    queryFn: () => api<ExamPartDetailDto>(`/reports/exams/${examId}/parts/${encodeURIComponent(partCode)}`),
+    enabled,
+  })
+}
+
+export function useExamAnalysis(examId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['reports', 'exams', examId, 'analysis'],
+    queryFn: () => api<ExamAnalysisDto>(`/reports/exams/${examId}/analysis`),
+    enabled,
+  })
 }
 
 export function useStaffHonor() {

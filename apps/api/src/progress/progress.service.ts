@@ -8,7 +8,14 @@ import {
   PART_SEED,
   type AttemptSummaryDto,
   type ClassReportDto,
+  type ExamAnalysisDto,
+  type ExamAnalysisQuestionDto,
+  type ExamAnalysisStudentDto,
+  type ExamPartDetailDto,
+  type ExamPartQuestionStatDto,
+  type ExamPartStudentStatDto,
   type ExamReportDto,
+  type ExamScoreBucketDto,
   type ExamReportItemDto,
   type ExamReportPartDto,
   type ExamStatus,
@@ -28,7 +35,7 @@ import { and, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm'
 import { AuditService } from '../audit/audit.service'
 import { AppException } from '../common/app-exception'
 import { DB, type Db } from '../db/database.module'
-import { attempts, assignments, classes, classMembers, classTeachers, exams, users } from '../db/schema'
+import { attempts, assignments, classes, classMembers, classTeachers, examParts, exams, parts, users } from '../db/schema'
 import { SiteService } from '../site/site.service'
 import { toUserDto } from '../users/user.mapper'
 import { HonorRewardsService } from './honor-rewards.service'
@@ -549,6 +556,408 @@ export class ProgressService {
       }
     })
     return { exams }
+  }
+
+  /** Per-part question and student breakdown for one exam. Teachers only count students in the classes they manage. */
+  async examPartDetail(examId: string, partCode: string, teacherId?: string): Promise<ExamPartDetailDto> {
+    const [examPart] = await this.db
+      .select({ id: examParts.id })
+      .from(examParts)
+      .innerJoin(parts, eq(parts.id, examParts.partId))
+      .where(and(eq(examParts.examId, examId), eq(parts.code, partCode)))
+      .limit(1)
+    if (!examPart) throw AppException.notFound('Không tìm thấy phần thi trong bộ đề')
+
+    const scope = teacherId
+      ? sql`and a.user_id in (select cm.user_id from class_members cm join class_teachers ct on ct.class_id = cm.class_id where ct.user_id = ${teacherId}::uuid)`
+      : sql``
+
+    const scopedAttemptsCte = sql`
+      with scoped_attempts as (
+        select a.id, a.user_id
+        from attempts a
+        where a.exam_id = ${examId}::uuid
+          and a.status in ('SUBMITTED', 'EXPIRED')
+          and exists (
+            select 1
+            from jsonb_array_elements_text(a.part_codes) pc
+            where pc = ${partCode}
+          )
+          ${scope}
+      )`
+
+    const [attemptCountRows, questionRows, wrongRows, studentRows] = await Promise.all([
+      this.db.execute(sql`
+        ${scopedAttemptsCte}
+        select count(*)::int as total from scoped_attempts`) as unknown as Promise<Rows<{ total: number }>>,
+      this.db.execute(sql`
+        ${scopedAttemptsCte}
+        select q.id as question_id,
+               q.question_number,
+               count(aa.id) filter (where aa.is_correct is not null)::int as answered,
+               count(aa.id) filter (where aa.is_correct is true)::int as correct,
+               round(avg(aa.time_spent_seconds) filter (where aa.time_spent_seconds is not null))::int as avg_seconds
+        from questions q
+        left join (
+          select aa.id, aa.question_id, aa.is_correct, aa.time_spent_seconds
+          from attempt_answers aa
+          join scoped_attempts sa on sa.id = aa.attempt_id
+        ) aa on aa.question_id = q.id
+        where q.exam_part_id = ${examPart.id}::uuid
+        group by q.id, q.question_number
+        order by q.question_number asc`) as unknown as Promise<
+        Rows<{
+          question_id: string
+          question_number: number
+          answered: number
+          correct: number
+          avg_seconds: number | null
+        }>
+      >,
+      this.db.execute(sql`
+        ${scopedAttemptsCte}
+        select aa.question_id,
+               qo.option_key,
+               count(*)::int as wrong_count
+        from attempt_answers aa
+        join scoped_attempts sa on sa.id = aa.attempt_id
+        join questions q on q.id = aa.question_id and q.exam_part_id = ${examPart.id}::uuid
+        join question_options qo on qo.id = aa.selected_option_id
+        where aa.is_correct is false and aa.selected_option_id is not null
+        group by aa.question_id, qo.option_key
+        order by aa.question_id asc, count(*) desc, qo.option_key asc`) as unknown as Promise<
+        Rows<{ question_id: string; option_key: string; wrong_count: number }>
+      >,
+      this.db.execute(sql`
+        ${scopedAttemptsCte}
+        select u.id as user_id,
+               u.full_name,
+               u.student_code,
+               count(distinct sa.id)::int as attempts,
+               count(aa.id) filter (where aa.is_correct is not null)::int as answered,
+               count(aa.id) filter (where aa.is_correct is true)::int as correct,
+               round(avg(aa.time_spent_seconds) filter (where aa.time_spent_seconds is not null))::int as avg_seconds
+        from scoped_attempts sa
+        join users u on u.id = sa.user_id
+        left join (
+          select aa.id, aa.attempt_id, aa.is_correct, aa.time_spent_seconds
+          from attempt_answers aa
+          join questions q on q.id = aa.question_id and q.exam_part_id = ${examPart.id}::uuid
+        ) aa on aa.attempt_id = sa.id
+        group by u.id, u.full_name, u.student_code`) as unknown as Promise<
+        Rows<{
+          user_id: string
+          full_name: string
+          student_code: string | null
+          attempts: number
+          answered: number
+          correct: number
+          avg_seconds: number | null
+        }>
+      >,
+    ])
+
+    const totalScopedAttempts = Number(attemptCountRows.rows[0]?.total ?? 0)
+    const topWrongByQuestion = new Map<string, { key: string; count: number }>()
+    for (const row of wrongRows.rows) {
+      if (!topWrongByQuestion.has(row.question_id)) {
+        topWrongByQuestion.set(row.question_id, { key: row.option_key, count: Number(row.wrong_count) })
+      }
+    }
+
+    const compareAccuracyAsc = (a: number | null, b: number | null) => {
+      if (a === null && b === null) return 0
+      if (a === null) return 1
+      if (b === null) return -1
+      return a - b
+    }
+
+    const questions: ExamPartQuestionStatDto[] = questionRows.rows
+      .map((row) => {
+        const answered = Number(row.answered)
+        const correct = Number(row.correct)
+        const blank = Math.max(0, totalScopedAttempts - answered)
+        const wrong = topWrongByQuestion.get(row.question_id)
+        return {
+          questionId: row.question_id,
+          questionNumber: Number(row.question_number),
+          answered,
+          blank,
+          correct,
+          accuracy: pct(correct, answered),
+          avgSeconds: row.avg_seconds === null || row.avg_seconds === undefined ? null : Number(row.avg_seconds),
+          topWrongOptionKey: wrong?.key ?? null,
+          topWrongCount: wrong?.count ?? 0,
+        }
+      })
+      .sort((a, b) => compareAccuracyAsc(a.accuracy, b.accuracy) || a.questionNumber - b.questionNumber)
+
+    const students: ExamPartStudentStatDto[] = studentRows.rows
+      .map((row) => {
+        const answered = Number(row.answered)
+        const correct = Number(row.correct)
+        return {
+          userId: row.user_id,
+          fullName: row.full_name,
+          studentCode: row.student_code,
+          attempts: Number(row.attempts),
+          answered,
+          correct,
+          accuracy: pct(correct, answered),
+          avgSeconds: row.avg_seconds === null || row.avg_seconds === undefined ? null : Number(row.avg_seconds),
+        }
+      })
+      .sort((a, b) => compareAccuracyAsc(a.accuracy, b.accuracy) || a.fullName.localeCompare(b.fullName, 'vi'))
+
+    const timed = questions.filter((q) => q.avgSeconds !== null && q.answered > 0)
+    const timedAnswers = timed.reduce((sum, q) => sum + q.answered, 0)
+    const avgSeconds = timedAnswers
+      ? Math.round(timed.reduce((sum, q) => sum + q.avgSeconds! * q.answered, 0) / timedAnswers)
+      : null
+    const totalQuestions = questions.length
+    const totalBlank = questions.reduce((sum, q) => sum + q.blank, 0)
+    const blankRate = totalScopedAttempts * totalQuestions > 0 ? pct(totalBlank, totalScopedAttempts * totalQuestions) : null
+
+    return {
+      examId,
+      partCode,
+      totalQuestions,
+      avgSeconds,
+      blankRate,
+      questions,
+      students,
+    }
+  }
+
+  /** Whole-exam analysis: score distribution, all questions across parts, and student breakdown. */
+  async examAnalysis(examId: string, teacherId?: string): Promise<ExamAnalysisDto> {
+    const [examRow] = await this.db
+      .select({ id: exams.id })
+      .from(exams)
+      .where(eq(exams.id, examId))
+      .limit(1)
+    if (!examRow) throw AppException.notFound('Không tìm thấy bộ đề')
+
+    const scope = teacherId
+      ? sql`and a.user_id in (select cm.user_id from class_members cm join class_teachers ct on ct.class_id = cm.class_id where ct.user_id = ${teacherId}::uuid)`
+      : sql``
+
+    const scopedAttemptsCte = sql`
+      with scoped_attempts as (
+        select a.id, a.user_id, a.total_score, a.part_codes, a.submitted_at, a.started_at
+        from attempts a
+        where a.exam_id = ${examId}::uuid
+          and a.status in ('SUBMITTED', 'EXPIRED')
+          ${scope}
+      )`
+
+    const [examPartRows, scoreRows, partCountRows, questionRows, wrongRows, studentRows] = await Promise.all([
+      this.db.execute(sql`
+        select p.code as part_code
+        from exam_parts ep
+        join parts p on p.id = ep.part_id
+        where ep.exam_id = ${examId}::uuid
+        order by ep.display_order asc`) as unknown as Promise<Rows<{ part_code: string }>>,
+      this.db.execute(sql`
+        ${scopedAttemptsCte}
+        select max(total_score)::int as highest_score,
+               min(total_score)::int as lowest_score,
+               round(avg(total_score))::int as average_score,
+               count(*) filter (where total_score < 450)::int as b0,
+               count(*) filter (where total_score >= 450 and total_score < 600)::int as b1,
+               count(*) filter (where total_score >= 600 and total_score < 750)::int as b2,
+               count(*) filter (where total_score >= 750 and total_score < 900)::int as b3,
+               count(*) filter (where total_score >= 900)::int as b4
+        from scoped_attempts
+        where total_score is not null`) as unknown as Promise<
+        Rows<{
+          highest_score: number | null
+          lowest_score: number | null
+          average_score: number | null
+          b0: number
+          b1: number
+          b2: number
+          b3: number
+          b4: number
+        }>
+      >,
+      this.db.execute(sql`
+        ${scopedAttemptsCte}
+        select p.code as part_code,
+               count(sa.id)::int as attempt_count
+        from exam_parts ep
+        join parts p on p.id = ep.part_id
+        left join scoped_attempts sa on exists (
+          select 1 from jsonb_array_elements_text(sa.part_codes) pc where pc = p.code
+        )
+        where ep.exam_id = ${examId}::uuid
+        group by p.code`) as unknown as Promise<Rows<{ part_code: string; attempt_count: number }>>,
+      this.db.execute(sql`
+        ${scopedAttemptsCte}
+        select q.id as question_id,
+               p.code as part_code,
+               q.question_number,
+               count(aa.id) filter (where aa.is_correct is not null)::int as answered,
+               count(aa.id) filter (where aa.is_correct is true)::int as correct,
+               round(avg(aa.time_spent_seconds) filter (where aa.time_spent_seconds is not null))::int as avg_seconds
+        from questions q
+        join exam_parts ep on ep.id = q.exam_part_id
+        join parts p on p.id = ep.part_id
+        left join (
+          select aa.id, aa.question_id, aa.is_correct, aa.time_spent_seconds
+          from attempt_answers aa
+          join scoped_attempts sa on sa.id = aa.attempt_id
+        ) aa on aa.question_id = q.id
+        where ep.exam_id = ${examId}::uuid
+        group by q.id, p.code, q.question_number
+        order by q.question_number asc`) as unknown as Promise<
+        Rows<{
+          question_id: string
+          part_code: string
+          question_number: number
+          answered: number
+          correct: number
+          avg_seconds: number | null
+        }>
+      >,
+      this.db.execute(sql`
+        ${scopedAttemptsCte}
+        select aa.question_id,
+               qo.option_key,
+               count(*)::int as wrong_count
+        from attempt_answers aa
+        join scoped_attempts sa on sa.id = aa.attempt_id
+        join questions q on q.id = aa.question_id
+        join exam_parts ep on ep.id = q.exam_part_id and ep.exam_id = ${examId}::uuid
+        join question_options qo on qo.id = aa.selected_option_id
+        where aa.is_correct is false and aa.selected_option_id is not null
+        group by aa.question_id, qo.option_key
+        order by aa.question_id asc, count(*) desc, qo.option_key asc`) as unknown as Promise<
+        Rows<{ question_id: string; option_key: string; wrong_count: number }>
+      >,
+      this.db.execute(sql`
+        ${scopedAttemptsCte},
+        latest_scores as (
+          select distinct on (user_id) user_id, total_score as latest_score
+          from scoped_attempts
+          where total_score is not null
+          order by user_id, submitted_at desc nulls last, started_at desc, id desc
+        ),
+        answer_stats as (
+          select sa.user_id,
+                 count(aa.id) filter (where aa.is_correct is not null)::int as answered,
+                 count(aa.id) filter (where aa.is_correct is true)::int as correct,
+                 round(avg(aa.time_spent_seconds) filter (where aa.time_spent_seconds is not null))::int as avg_seconds
+          from scoped_attempts sa
+          join attempt_answers aa on aa.attempt_id = sa.id
+          join questions q on q.id = aa.question_id
+          join exam_parts ep on ep.id = q.exam_part_id and ep.exam_id = ${examId}::uuid
+          group by sa.user_id
+        )
+        select u.id as user_id,
+               u.full_name,
+               u.student_code,
+               count(distinct sa.id)::int as attempts,
+               max(sa.total_score)::int as best_score,
+               ls.latest_score::int as latest_score,
+               coalesce(ast.answered, 0)::int as answered,
+               coalesce(ast.correct, 0)::int as correct,
+               ast.avg_seconds::int as avg_seconds
+        from scoped_attempts sa
+        join users u on u.id = sa.user_id
+        left join latest_scores ls on ls.user_id = u.id
+        left join answer_stats ast on ast.user_id = u.id
+        group by u.id, u.full_name, u.student_code, ls.latest_score, ast.answered, ast.correct, ast.avg_seconds`) as unknown as Promise<
+        Rows<{
+          user_id: string
+          full_name: string
+          student_code: string | null
+          attempts: number
+          best_score: number | null
+          latest_score: number | null
+          answered: number
+          correct: number
+          avg_seconds: number | null
+        }>
+      >,
+    ])
+
+    const scoreRow = scoreRows.rows[0]
+    const scoreDistribution: ExamScoreBucketDto[] = [
+      { label: '< 450', min: 0, max: 449, count: Number(scoreRow?.b0 ?? 0) },
+      { label: '450–595', min: 450, max: 599, count: Number(scoreRow?.b1 ?? 0) },
+      { label: '600–745', min: 600, max: 749, count: Number(scoreRow?.b2 ?? 0) },
+      { label: '750–895', min: 750, max: 899, count: Number(scoreRow?.b3 ?? 0) },
+      { label: '900+', min: 900, max: null, count: Number(scoreRow?.b4 ?? 0) },
+    ]
+
+    const partAttemptMap = new Map(partCountRows.rows.map((r) => [r.part_code, Number(r.attempt_count)]))
+    const topWrongByQuestion = new Map<string, { key: string; count: number }>()
+    for (const row of wrongRows.rows) {
+      if (!topWrongByQuestion.has(row.question_id)) {
+        topWrongByQuestion.set(row.question_id, { key: row.option_key, count: Number(row.wrong_count) })
+      }
+    }
+
+    const compareAccuracyAsc = (a: number | null, b: number | null) => {
+      if (a === null && b === null) return 0
+      if (a === null) return 1
+      if (b === null) return -1
+      return a - b
+    }
+
+    const questions: ExamAnalysisQuestionDto[] = questionRows.rows
+      .map((row) => {
+        const answered = Number(row.answered)
+        const correct = Number(row.correct)
+        const partAttempts = partAttemptMap.get(row.part_code) ?? 0
+        const blank = Math.max(0, partAttempts - answered)
+        const wrong = topWrongByQuestion.get(row.question_id)
+        return {
+          questionId: row.question_id,
+          partCode: row.part_code,
+          questionNumber: Number(row.question_number),
+          answered,
+          blank,
+          correct,
+          accuracy: pct(correct, answered),
+          avgSeconds: row.avg_seconds === null || row.avg_seconds === undefined ? null : Number(row.avg_seconds),
+          topWrongOptionKey: wrong?.key ?? null,
+          topWrongCount: wrong?.count ?? 0,
+        }
+      })
+      .sort((a, b) => compareAccuracyAsc(a.accuracy, b.accuracy) || a.questionNumber - b.questionNumber)
+
+    const students: ExamAnalysisStudentDto[] = studentRows.rows
+      .map((row) => {
+        const answered = Number(row.answered)
+        const correct = Number(row.correct)
+        return {
+          userId: row.user_id,
+          fullName: row.full_name,
+          studentCode: row.student_code,
+          attempts: Number(row.attempts),
+          bestScore: row.best_score === null || row.best_score === undefined ? null : Number(row.best_score),
+          latestScore: row.latest_score === null || row.latest_score === undefined ? null : Number(row.latest_score),
+          answered,
+          correct,
+          accuracy: pct(correct, answered),
+          avgSeconds: row.avg_seconds === null || row.avg_seconds === undefined ? null : Number(row.avg_seconds),
+        }
+      })
+      .sort((a, b) => compareAccuracyAsc(a.accuracy, b.accuracy) || a.fullName.localeCompare(b.fullName, 'vi'))
+
+    return {
+      examId,
+      totalQuestions: questions.length,
+      parts: examPartRows.rows.map((r) => r.part_code),
+      highestScore: scoreRow?.highest_score === null || scoreRow?.highest_score === undefined ? null : Number(scoreRow.highest_score),
+      lowestScore: scoreRow?.lowest_score === null || scoreRow?.lowest_score === undefined ? null : Number(scoreRow.lowest_score),
+      averageScore: scoreRow?.average_score === null || scoreRow?.average_score === undefined ? null : Number(scoreRow.average_score),
+      scoreDistribution,
+      questions,
+      students,
+    }
   }
 
   private async activeDays(userId: string): Promise<string[]> {

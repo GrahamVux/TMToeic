@@ -9,6 +9,8 @@ declare module 'react' {
           alt?: string
           'camera-controls'?: boolean
           'auto-rotate'?: boolean
+          'disable-zoom'?: boolean
+          'rotation-per-second'?: string
           'shadow-intensity'?: string
           'interaction-prompt'?: string
           exposure?: string

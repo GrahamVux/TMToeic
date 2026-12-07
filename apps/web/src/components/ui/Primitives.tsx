@@ -30,7 +30,17 @@ export function Card({ children, className, id }: { children: ReactNode; classNa
   return <section id={id} className={cn('ui-card rounded-2xl border border-gold/35 bg-cream shadow-[0_12px_40px_rgba(15,23,42,0.06)]', className)}>{children}</section>
 }
 
-export function ProgressBar({ value, label, className }: { value: number; label?: string; className?: string }) {
+export function ProgressBar({
+  value,
+  label,
+  className,
+  fillClassName = 'bg-linear-to-r from-gold-deep to-gold',
+}: {
+  value: number
+  label?: string
+  className?: string
+  fillClassName?: string
+}) {
   const safe = Number.isFinite(value) ? value : 0
   const clamped = Math.round(Math.min(100, Math.max(0, safe)))
   return (
@@ -42,7 +52,7 @@ export function ProgressBar({ value, label, className }: { value: number; label?
       aria-valuemax={100}
       className={cn('h-2 overflow-hidden rounded-full bg-paper-2', className)}
     >
-      <div className="h-full rounded-full bg-linear-to-r from-gold-deep to-gold" style={{ width: `${clamped}%` }} />
+      <div className={cn('h-full rounded-full transition-[width] duration-300', fillClassName)} style={{ width: `${clamped}%` }} />
     </div>
   )
 }

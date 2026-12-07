@@ -247,3 +247,72 @@ export type ExamReportItemDto = {
 export type ExamReportDto = {
   exams: ExamReportItemDto[]
 }
+
+export type ExamPartQuestionStatDto = {
+  questionId: string
+  questionNumber: number
+  answered: number
+  blank: number
+  correct: number
+  accuracy: number | null
+  avgSeconds: number | null
+  topWrongOptionKey: string | null
+  topWrongCount: number
+}
+
+export type ExamPartStudentStatDto = {
+  userId: string
+  fullName: string
+  studentCode: string | null
+  attempts: number
+  answered: number
+  correct: number
+  accuracy: number | null
+  avgSeconds: number | null
+}
+
+export type ExamPartDetailDto = {
+  examId: string
+  partCode: string
+  totalQuestions: number
+  avgSeconds: number | null
+  blankRate: number | null
+  questions: ExamPartQuestionStatDto[]
+  students: ExamPartStudentStatDto[]
+}
+
+export type ExamScoreBucketDto = {
+  label: string
+  min: number
+  max: number | null
+  count: number
+}
+
+export type ExamAnalysisQuestionDto = ExamPartQuestionStatDto & {
+  partCode: string
+}
+
+export type ExamAnalysisStudentDto = {
+  userId: string
+  fullName: string
+  studentCode: string | null
+  attempts: number
+  bestScore: number | null
+  latestScore: number | null
+  answered: number
+  correct: number
+  accuracy: number | null
+  avgSeconds: number | null
+}
+
+export type ExamAnalysisDto = {
+  examId: string
+  totalQuestions: number
+  parts: string[]
+  highestScore: number | null
+  lowestScore: number | null
+  averageScore: number | null
+  scoreDistribution: ExamScoreBucketDto[]
+  questions: ExamAnalysisQuestionDto[]
+  students: ExamAnalysisStudentDto[]
+}

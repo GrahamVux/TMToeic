@@ -26,6 +26,20 @@ export function usePetState(enabled = true) {
   })
 }
 
+/** Fetches the equipped pet once per login session and keeps it cached in memory across route changes. */
+export function useHeaderPet(enabled: boolean) {
+  return useQuery({
+    queryKey: petKey,
+    queryFn: () => api<PetStateDto>('/pets/me'),
+    enabled,
+    staleTime: Infinity,
+    gcTime: Infinity,
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  })
+}
+
 export function useStartIncubate() {
   const qc = useQueryClient()
   return useMutation({

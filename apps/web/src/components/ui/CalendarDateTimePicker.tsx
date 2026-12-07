@@ -1,6 +1,7 @@
 import { cn } from '@/lib/cn'
+import { dateKey, formatReadable, formatValue, pad, parseLocalValue } from '@/components/ui/calendar-date-time'
 import { Calendar as CalendarIcon, Clock } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 
 const MONTHS = [
   'Tháng 1',
@@ -19,37 +20,6 @@ const MONTHS = [
 const WEEKDAYS = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7']
 const TIME_PRESETS = ['12:00', '18:00', '21:00', '23:59'] as const
 
-function pad(n: number): string {
-  return String(n).padStart(2, '0')
-}
-
-function dateKey(d: Date): number {
-  return d.getFullYear() * 10000 + d.getMonth() * 100 + d.getDate()
-}
-
-function parseLocalValue(value: string): { date: Date; hour: number; minute: number } {
-  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(value.trim())
-  if (m) {
-    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
-    return { date: d, hour: Math.min(23, Number(m[4])), minute: Math.min(59, Number(m[5])) }
-  }
-  const fallback = new Date(Date.now() + 3 * 86_400_000)
-  return {
-    date: new Date(fallback.getFullYear(), fallback.getMonth(), fallback.getDate()),
-    hour: fallback.getHours(),
-    minute: fallback.getMinutes(),
-  }
-}
-
-function formatValue(date: Date, hour: number, minute: number): string {
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(hour)}:${pad(minute)}`
-}
-
-function formatReadable(date: Date, hour: number, minute: number): string {
-  const wd = date.getDay() === 0 ? 'CN' : `T${date.getDay() + 1}`
-  return `${wd}, ${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()} · ${pad(hour)}:${pad(minute)}`
-}
-
 /**
  * Animated calendar + time picker faithfully ported from Lucian UX/UI Prompt #431.
  * Accepts & emits standard `YYYY-MM-DDTHH:mm` strings for drop-in replacement of `datetime-local`.
@@ -65,7 +35,11 @@ export function CalendarDateTimePicker({
   onChange: (next: string) => void
   className?: string
 }) {
-  const parsed = parseLocalValue(value)
+  const [today] = useState(() => {
+    const n = new Date()
+    return new Date(n.getFullYear(), n.getMonth(), n.getDate())
+  })
+  const parsed = useMemo(() => parseLocalValue(value), [value])
   const [open, setOpen] = useState(false)
   const [view, setView] = useState(() => new Date(parsed.date.getFullYear(), parsed.date.getMonth(), 1))
   const [slideDir, setSlideDir] = useState<-1 | 0 | 1>(0)
@@ -82,8 +56,6 @@ export function CalendarDateTimePicker({
   const prevInViewRef = useRef(false)
   const pendingFocusDayRef = useRef<number | null>(null)
 
-  const now = new Date()
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
   const firstAllowed = new Date(today.getFullYear(), today.getMonth() - 1, 1)
   const lastAllowed = new Date(today.getFullYear(), today.getMonth() + 12, 0)
 
@@ -103,20 +75,30 @@ export function CalendarDateTimePicker({
     }
   }, [open])
 
-  const inView = parsed.date.getFullYear() === view.getFullYear() && parsed.date.getMonth() === view.getMonth()
+  const viewYear = view.getFullYear()
+  const viewMonth = view.getMonth()
+  const selectedKey = dateKey(parsed.date)
+  const selectedDay = parsed.date.getDate()
+  const inView = parsed.date.getFullYear() === viewYear && parsed.date.getMonth() === viewMonth
 
   useLayoutEffect(() => {
     if (!open || !gridRef.current) return
-    const btn = inView ? gridRef.current.querySelector<HTMLButtonElement>(`[data-day="${parsed.date.getDate()}"]`) : null
+    const btn = inView ? gridRef.current.querySelector<HTMLButtonElement>(`[data-day="${selectedDay}"]`) : null
     if (btn) {
+      const nextX = btn.offsetLeft
+      const nextY = btn.offsetTop
       const jump = !prevInViewRef.current
-      setSelPos({ x: btn.offsetLeft, y: btn.offsetTop, visible: true, jump })
       prevInViewRef.current = true
+      setSelPos((prev) =>
+        prev.x === nextX && prev.y === nextY && prev.visible && prev.jump === jump
+          ? prev
+          : { x: nextX, y: nextY, visible: true, jump },
+      )
     } else {
-      setSelPos((prev) => ({ ...prev, visible: false, jump: true }))
       prevInViewRef.current = false
+      setSelPos((prev) => (!prev.visible && prev.jump ? prev : { ...prev, visible: false, jump: true }))
     }
-  }, [open, view, parsed.date, inView])
+  }, [open, viewYear, viewMonth, selectedKey, selectedDay, inView])
 
   useEffect(() => {
     if (pendingFocusDayRef.current === null || !gridRef.current) return

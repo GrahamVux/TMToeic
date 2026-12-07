@@ -845,4 +845,88 @@ describe('Student dashboard & goal (e2e on PGlite)', () => {
     expect(reset.status).toBe(200)
     expect(reset.body.user.themePreset).toBeNull()
   })
+
+  it('returns per-part question and student analysis with blank counts, top wrong option, and teacher class scoping', async () => {
+    const examId = await publishedExam(SMALL as typeof FULL)
+    const roomA = await admin.post('/classes').send({ name: `Lớp Part A ${seq}` })
+    const roomB = await admin.post('/classes').send({ name: `Lớp Part B ${seq}` })
+    expect(roomA.status).toBe(201)
+    expect(roomB.status).toBe(201)
+
+    const teacherRes = await admin.post('/users/staff').send({
+      username: `gv_part_${seq}`,
+      fullName: 'Giáo Viên Part',
+      role: 'TEACHER',
+      permissions: { createStudents: false, manageAssignments: false, viewProgress: true },
+    })
+    expect(teacherRes.status).toBe(201)
+    expect((await put(admin, `/classes/${roomA.body.id}/teachers`, { teacherIds: [teacherRes.body.user.id] })).status).toBe(200)
+    const teacher = (await login(app, teacherRes.body.user.username as string, teacherRes.body.temporaryPassword as string)).c
+    await teacher.post('/auth/change-password').send({ currentPassword: teacherRes.body.temporaryPassword, newPassword: 'TeacherPass99' })
+
+    const created1 = await admin.post('/users/students').send({ fullName: 'HV Part A', classId: roomA.body.id })
+    const created2 = await admin.post('/users/students').send({ fullName: 'HV Part B', classId: roomB.body.id })
+    expect(created1.status).toBe(201)
+    expect(created2.status).toBe(201)
+    const s1 = (await login(app, created1.body.user.studentCode as string, created1.body.temporaryPassword as string)).c
+    await s1.post('/auth/change-password').send({ currentPassword: created1.body.temporaryPassword, newPassword: 'StudentPass99' })
+    const s2 = (await login(app, created2.body.user.studentCode as string, created2.body.temporaryPassword as string)).c
+    await s2.post('/auth/change-password').send({ currentPassword: created2.body.temporaryPassword, newPassword: 'StudentPass99' })
+
+    // s1 answers Q1 wrong ('B') and leaves Q2 blank
+    const start1 = await s1.post(`/exams/${examId}/attempts`).send({ mode: 'PRACTICE', partCodes: ['PART_5'] })
+    expect(start1.status).toBe(200)
+    const attemptId1 = start1.body.id as string
+    const attempt1 = (await s1.get(`/attempts/${attemptId1}`)).body as { questions: Array<{ id: string; number: number }> }
+    const q1 = attempt1.questions[0]!
+    expect((await put(s1, `/attempts/${attemptId1}/answers/${q1.id}`, { selectedKey: 'B', timeSpentSeconds: 18 })).status).toBe(200)
+    expect((await s1.post(`/attempts/${attemptId1}/submit`)).status).toBe(200)
+
+    // s2 answers both Q1 and Q2 correctly
+    await practice(s2, examId, 2, true)
+
+    // Admin sees both students
+    const adminDetail = await admin.get(`/reports/exams/${examId}/parts/PART_5`)
+    expect(adminDetail.status).toBe(200)
+    expect(adminDetail.body.totalQuestions).toBe(3)
+    expect(adminDetail.body.students).toHaveLength(2)
+    const q1Stat = adminDetail.body.questions.find((q: { questionNumber: number }) => q.questionNumber === q1.number)
+    expect(q1Stat.answered).toBe(2)
+    expect(q1Stat.blank).toBe(0)
+    expect(q1Stat.correct).toBe(1)
+    expect(q1Stat.accuracy).toBe(50)
+    expect(q1Stat.topWrongOptionKey).toBe('B')
+    expect(q1Stat.topWrongCount).toBe(1)
+
+    const q2 = attempt1.questions[1]!
+    const q2Stat = adminDetail.body.questions.find((q: { questionNumber: number }) => q.questionNumber === q2.number)
+    expect(q2Stat.answered).toBe(1)
+    expect(q2Stat.blank).toBe(1)
+
+    // Teacher only sees roomA student (s1)
+    const teacherDetail = await teacher.get(`/reports/exams/${examId}/parts/PART_5`)
+    expect(teacherDetail.status).toBe(200)
+    expect(teacherDetail.body.students).toHaveLength(1)
+    expect(teacherDetail.body.students[0].fullName).toBe('HV Part A')
+
+    // Unknown partCode on this exam returns 404
+    const missing = await admin.get(`/reports/exams/${examId}/parts/PART_7`)
+    expect(missing.status).toBe(404)
+
+    // Whole-exam analysis endpoint (including teacher class-scoping and 404 on unknown exam)
+    const adminAnalysis = await admin.get(`/reports/exams/${examId}/analysis`)
+    expect(adminAnalysis.status).toBe(200)
+    expect(adminAnalysis.body.totalQuestions).toBe(3)
+    expect(adminAnalysis.body.parts).toEqual(['PART_5'])
+    expect(adminAnalysis.body.scoreDistribution).toHaveLength(5)
+    expect(adminAnalysis.body.students).toHaveLength(2)
+
+    const teacherAnalysis = await teacher.get(`/reports/exams/${examId}/analysis`)
+    expect(teacherAnalysis.status).toBe(200)
+    expect(teacherAnalysis.body.students).toHaveLength(1)
+    expect(teacherAnalysis.body.students[0].fullName).toBe('HV Part A')
+
+    const missingExam = await admin.get('/reports/exams/00000000-0000-0000-0000-000000000000/analysis')
+    expect(missingExam.status).toBe(404)
+  })
 })
