@@ -1,4 +1,5 @@
 import { AccountAvatar } from '@/components/ui/AccountAvatar'
+import { PetMiniBadge } from '@/features/pets/PetModelViewer'
 import { Button, buttonClasses } from '@/components/ui/Button'
 import { Badge, Card, ProgressBar } from '@/components/ui/Primitives'
 import { cn } from '@/lib/cn'
@@ -157,6 +158,7 @@ export function RivalsNeighborhoodPanel({ rivals, myPlace }: { rivals: HonorEntr
                     <p className="truncate text-[13px] text-ink-soft">
                       {row.className ? `${row.className} • ` : ''}🔥 {row.streakDays} ngày
                     </p>
+                    {row.companionPet ? <PetMiniBadge pet={row.companionPet} className="mt-1" /> : null}
                   </div>
                 </div>
                 <div className="shrink-0 text-right">

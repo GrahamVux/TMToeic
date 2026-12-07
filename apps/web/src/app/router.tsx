@@ -27,6 +27,7 @@ import { StudentDetailPage } from '@/features/teacher/StudentDetailPage'
 import { BugReportsPage } from '@/features/bugs/BugReportsPage'
 import { StaffHonorPage } from '@/features/honor/StaffHonorPage'
 import { StudentHonorPage } from '@/features/honor/StudentHonorPage'
+import { PetsPage } from '@/features/pets/PetsPage'
 import { SiteSettingsPage } from '@/features/teacher/SiteSettingsPage'
 import { TeacherAssignmentsPage } from '@/features/teacher/TeacherAssignmentsPage'
 import { TeacherDashboardPage } from '@/features/teacher/TeacherDashboardPage'
@@ -116,6 +117,7 @@ function AppRoutes() {
         <Route path="/practice/reading" element={<ReadingDrillsPage />} />
         <Route path="/assignments" element={<AssignmentsPage />} />
         <Route path="/honor" element={<StudentHonorPage />} />
+        <Route path="/pets" element={<PetsPage />} />
         <Route path="/progress" element={<ProgressPage />} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="/attempts/:attemptId/play" element={<ExamPlayerPage />} />
@@ -140,6 +142,7 @@ function AppRoutes() {
         </Route>
         <Route element={<StaffGrant need="admin" />}>
           <Route path="/admin/view-as" element={<ViewAsPage />} />
+          <Route path="/admin/pets" element={<PetsPage />} />
           <Route path="/admin/study" element={<AdminStudyPage />} />
           <Route path="/admin/bugs" element={<BugReportsPage />} />
           <Route path="/admin/settings" element={<SiteSettingsPage />} />

@@ -2,6 +2,8 @@ import { useAuth } from '@/app/AuthContext'
 import { Button } from '@/components/ui/Button'
 import { CornerNotice, flashError, flashNotice, type CornerNoticeState } from '@/components/ui/CornerNotice'
 import { DarkModeSwitch } from '@/components/ui/DarkModeSwitch'
+import { PetMiniBadge } from '@/features/pets/PetModelViewer'
+import { usePetState } from '@/features/pets/pets.queries'
 import { ChangePasswordForm } from '@/features/auth/PasswordFields'
 import { Card, Input } from '@/components/ui/Primitives'
 import { useDashboard, useSetGoal } from '@/features/dashboard/dashboard.queries'
@@ -11,10 +13,10 @@ import { useSetStudentTheme, useUpdateProfile } from '@/features/site/site.queri
 import { ApiError } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { useNotifyPrefs, type NotifyKind } from '@/lib/notify-prefs'
-import { GOAL_TRACK_BOUNDS, GOAL_TRACKS, THEME_PRESETS, formatGoal, remainingToGoal, resolveThemePreset, type GoalDto, type GoalTrack, type ThemePresetId } from '@toeic/shared'
+import { GOAL_TRACK_BOUNDS, GOAL_TRACKS, THEME_PRESETS, formatGoal, getPetSpeciesDef, remainingToGoal, resolveThemePreset, type GoalDto, type GoalTrack, type ThemePresetId } from '@toeic/shared'
 import { Check, Lock, Palette, Sparkles } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { useLocation } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { AvatarSettings } from './AvatarSettings'
 
 function Toggle({ checked, onChange, label, hint, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: string; hint: string; disabled?: boolean }) {
@@ -63,6 +65,7 @@ export function SettingsPage() {
   const site = useRawSite()
   const { colorMode, toggleColorMode } = useColorMode()
   const isStudent = user?.role === 'STUDENT'
+  const petState = usePetState(Boolean(isStudent))
   const readOnlyPreview = Boolean(viewing)
   const dashboard = useDashboard(isStudent)
   const setGoal = useSetGoal()
@@ -154,6 +157,36 @@ export function SettingsPage() {
       </header>
 
       <AvatarSettings />
+      {isStudent && petState.data ? (
+        <Card className="p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-semibold text-ink">Pet đồng hành</h2>
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-ink-soft">
+                {petState.data.activePet ? (
+                  <PetMiniBadge
+                    pet={{
+                      speciesId: petState.data.activePet.speciesId,
+                      nickname: petState.data.activePet.nickname,
+                      level: petState.data.activePet.level,
+                      stage: petState.data.activePet.stage,
+                      displayStage: petState.data.activePet.displayStage,
+                      rarity: getPetSpeciesDef(petState.data.activePet.speciesId).rarity,
+                      equippedSkinId: petState.data.activePet.equippedSkinId,
+                    }}
+                  />
+                ) : (
+                  <span>Chưa có Pet đồng hành.</span>
+                )}
+                <span>Bộ sưu tập: {petState.data.pets.length}/12</span>
+              </div>
+            </div>
+            <Link to="/pets" className="rounded-full bg-button px-4 py-2 text-xs font-semibold text-button-ink">
+              Mở Vườn Pet →
+            </Link>
+          </div>
+        </Card>
+      ) : null}
       {isStudent ? (
         <Card className="min-w-0 scroll-mt-24 p-4 sm:p-6">
           <div id="theme" className="min-w-0 scroll-mt-24">

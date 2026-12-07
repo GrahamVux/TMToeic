@@ -1,0 +1,36 @@
+{
+  "models": [
+    "aqua-otter-stage-1.glb",
+    "aqua-otter-stage-2.glb",
+    "aqua-otter-stage-3.glb",
+    "ember-fox-stage-1.glb",
+    "ember-fox-stage-2.glb",
+    "ember-fox-stage-3.glb"
+  ],
+  "rawModels": [
+    "celestial-phoenix-stage-1.glb",
+    "cloud-chick-stage-1.glb",
+    "cloud-chick-stage-2.glb",
+    "cloud-chick-stage-3.glb",
+    "crimson-griffin-stage-1.glb",
+    "crimson-griffin-stage-2.glb",
+    "crimson-griffin-stage-3.glb",
+    "frost-stag-stage-1.glb",
+    "frost-stag-stage-2.glb",
+    "frost-stag-stage-3.glb",
+    "jade-owl-stage-1.glb",
+    "jade-owl-stage-2.glb",
+    "jade-owl-stage-3.glb",
+    "pebble-pup-stage-1.glb",
+    "pebble-pup-stage-2.glb",
+    "pebble-pup-stage-3.glb",
+    "solar-dragon-stage-2.glb",
+    "solar-dragon-stage-3.glb",
+    "sprout-slime-stage-1.glb",
+    "sprout-slime-stage-2.glb",
+    "sprout-slime-stage-3.glb",
+    "thunder-lynx-stage-1.glb",
+    "thunder-lynx-stage-2.glb",
+    "thunder-lynx-stage-3.glb"
+  ]
+}

@@ -1,0 +1,82 @@
+import {
+  PET_SPECIES,
+  applyPetXp,
+  effectivePetDisplayStage,
+  effectivePetSkin,
+  normalizeHonorRewardConfig,
+  petModelFilename,
+  xpForNextLevel,
+} from '@toeic/shared'
+import { describe, expect, it } from 'vitest'
+
+describe('Pet domain rules', () => {
+  it('defines 12 species with 3 growth stages each (36 3D forms)', () => {
+    expect(PET_SPECIES).toHaveLength(12)
+    const filenames = PET_SPECIES.flatMap((sp) => sp.stages.map((st) => petModelFilename(sp.id, st.stage)))
+    expect(filenames).toHaveLength(36)
+    expect(new Set(filenames).size).toBe(36)
+  })
+
+  it('levels up pets cleanly and caps at level 50', () => {
+    expect(xpForNextLevel(1)).toBe(40)
+    const r1 = applyPetXp(1, 0, 100)
+    expect(r1.level).toBe(3)
+    expect(r1.xp).toBe(0)
+    expect(r1.leveledUp).toBe(true)
+
+    const max = applyPetXp(49, 0, 50_000)
+    expect(max.level).toBe(50)
+    expect(max.xp).toBe(0)
+  })
+
+  it('resolves pet skin expiry safely', () => {
+    const now = new Date('2026-12-01T12:00:00Z')
+    expect(effectivePetSkin('skin-center-top1', null, now)).toBe('skin-center-top1')
+    expect(effectivePetSkin('skin-class-top1', new Date('2026-12-08T12:00:00Z'), now)).toBe('skin-class-top1')
+    expect(effectivePetSkin('skin-class-top1', new Date('2026-11-30T12:00:00Z'), now)).toBe('none')
+    expect(effectivePetSkin('none', null, now)).toBe('none')
+  })
+
+  it('clamps displayStage safely within unlocked evolution stages', () => {
+    expect(effectivePetDisplayStage(3, null)).toBe(3)
+    expect(effectivePetDisplayStage(3, 1)).toBe(1)
+    expect(effectivePetDisplayStage(3, 2)).toBe(2)
+    expect(effectivePetDisplayStage(2, 3)).toBe(2)
+    expect(effectivePetDisplayStage(1, 0)).toBe(1)
+    expect(effectivePetDisplayStage(Number.NaN, Number.NaN)).toBe(1)
+  })
+
+  it('normalizes legacy 2-period honor configs without pet fields cleanly', () => {
+    const legacy = {
+      class: {
+        week: [
+          { place: 1, points: 111, frameId: 'class-top1' },
+          { place: 2, points: 77, frameId: 'class-top2' },
+          { place: 3, points: 33, frameId: 'class-top3' },
+        ],
+        month: [
+          { place: 1, points: 300, frameId: 'class-top1' },
+          { place: 2, points: 200, frameId: 'class-top2' },
+          { place: 3, points: 100, frameId: 'class-top3' },
+        ],
+      },
+      center: {
+        week: [
+          { place: 1, points: 250, frameId: 'center-top1' },
+          { place: 2, points: 150, frameId: 'center-top2' },
+          { place: 3, points: 100, frameId: 'center-top3' },
+        ],
+        month: [
+          { place: 1, points: 800, frameId: 'center-top1' },
+          { place: 2, points: 500, frameId: 'center-top2' },
+          { place: 3, points: 300, frameId: 'center-top3' },
+        ],
+      },
+    }
+    const normalized = normalizeHonorRewardConfig(legacy)
+    expect(normalized.class.week[0]!.points).toBe(111)
+    expect(normalized.class.week[0]!.petSkinId).toBe('skin-class-top1')
+    expect(normalized.class.week[0]!.petEggId).toBe('egg-rare')
+    expect(normalized.center.year[0]!.petEggId).toBe('egg-legendary')
+  })
+})

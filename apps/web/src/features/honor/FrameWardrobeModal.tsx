@@ -29,7 +29,9 @@ function expiryLabel(iso: string | null): string | null {
 function sourceBadge(source: PointLedgerSource): string {
   if (source === 'AUTO_WEEK') return 'Chốt Tuần'
   if (source === 'AUTO_MONTH') return 'Chốt Tháng'
+  if (source === 'AUTO_YEAR') return 'Chốt Năm'
   if (source === 'STREAK') return 'Streak'
+  if (source === 'PET_SHOP') return 'Shop Pet'
   return 'Admin'
 }
 

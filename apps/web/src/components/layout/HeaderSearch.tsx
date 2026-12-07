@@ -16,6 +16,7 @@ const INDEX: Hit[] = [
   { label: 'Luyện nghe (Listening)', group: 'Trang', to: '/practice/listening' },
   { label: 'Luyện đọc (Reading)', group: 'Trang', to: '/practice/reading' },
   { label: 'Bài tập được giao', group: 'Trang', to: '/assignments' },
+  { label: 'Vườn Pet & Shop Đổi Điểm', group: 'Trang', to: '/pets' },
   { label: 'Tiến độ & phân tích năng lực', group: 'Trang', to: '/progress' },
 ]
 

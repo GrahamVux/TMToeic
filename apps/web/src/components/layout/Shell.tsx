@@ -8,7 +8,7 @@ import { FrameWardrobeModal } from '@/features/honor/FrameWardrobeModal'
 import { useColorMode, useSite } from '@/features/site/SiteSettingsProvider'
 import { BugReportWidget } from '@/features/bugs/BugReportWidget'
 import { useBugReportSummary } from '@/features/bugs/bugs.queries'
-import { BarChart3, BookOpen, Bug, ChevronDown, ClipboardList, Coins, Eye, Library, LogOut, Menu, MoreHorizontal, Settings, Trophy, UserRound, Users, X } from 'lucide-react'
+import { BarChart3, BookOpen, Bug, ChevronDown, ClipboardList, Coins, Eye, Library, LogOut, Menu, MoreHorizontal, Settings, Sparkles, Trophy, UserRound, Users, X } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 
@@ -114,6 +114,7 @@ const studentMainNav = [
 ]
 
 const studentMoreNav = [
+  { to: '/pets', label: 'Nuôi Pet', icon: Sparkles },
   { to: '/honor', label: 'Xếp Hạng', icon: Trophy },
   { to: '/progress', label: 'Tiến Độ', icon: BarChart3 },
 ]
@@ -401,6 +402,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
     user?.role === 'ADMIN'
       ? [
           ...teacherNav,
+          { to: '/admin/pets', label: 'Nuôi Pet', short: 'Pet', icon: Sparkles, end: false },
           { to: '/admin/study', label: 'Học liệu', short: 'Học liệu', icon: Library, end: false },
           { to: '/admin/bugs', label: openCount ? `Báo lỗi (${openCount})` : 'Báo lỗi', short: 'Lỗi', icon: Bug, end: false },
           { to: '/admin/view-as', label: 'Giả lập góc nhìn', short: 'Giả lập', icon: Eye, end: false },
@@ -412,7 +414,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const mobilePrimary = mobilePrimaryPaths.flatMap((to) => nav.filter((item) => item.to === to))
   const mobileMore = nav.filter((item) => !mobilePrimaryPaths.includes(item.to))
   const moreActive = mobileMore.some((item) => (item.end ? location.pathname === item.to : location.pathname === item.to || location.pathname.startsWith(`${item.to}/`)))
-  const desktopMorePaths = ['/admin/study', '/admin/bugs', '/admin/view-as', '/admin/settings']
+  const desktopMorePaths = ['/admin/pets', '/admin/study', '/admin/bugs', '/admin/view-as', '/admin/settings']
   const desktopMain = nav.filter((item) => !desktopMorePaths.includes(item.to))
   const desktopMore = nav.filter((item) => desktopMorePaths.includes(item.to))
   const desktopMoreActive = desktopMore.some((item) => location.pathname === item.to || location.pathname.startsWith(`${item.to}/`))

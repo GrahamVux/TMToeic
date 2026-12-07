@@ -12,6 +12,9 @@ import { Flame } from 'lucide-react'
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { Link } from 'react-router-dom'
 import { useStudyOverview } from '@/features/study/study.queries'
+import { PetModelViewer } from '@/features/pets/PetModelViewer'
+import { usePetState } from '@/features/pets/pets.queries'
+import { getPetSpeciesDef } from '@toeic/shared'
 import { DailyGoalsCard } from './DailyGoalsCard'
 import { useDashboard } from './dashboard.queries'
 
@@ -37,6 +40,7 @@ export function DashboardPage() {
   const { data, isPending, error } = useDashboard()
   const homework = useAssignments()
   const study = useStudyOverview()
+  const pet = usePetState(user?.role === 'STUDENT')
   const [wardrobeTab, setWardrobeTab] = useState<'frames' | 'wallet' | null>(null)
 
   if (isPending) return <PageLoading message="Đang tải tổng quan…" />
@@ -48,6 +52,52 @@ export function DashboardPage() {
   return (
     <div className="space-y-8">
       <Hero d={data} name={user?.fullName ?? ''} />
+
+      {pet.data ? (
+        <Card className="p-5">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-4">
+              {pet.data.activePet ? (
+                <PetModelViewer
+                  speciesId={pet.data.activePet.speciesId}
+                  stage={pet.data.activePet.displayStage}
+                  skinId={pet.data.activePet.equippedSkinId}
+                  size="sm"
+                />
+              ) : null}
+              <div className="min-w-0">
+                <p className="text-xs font-semibold tracking-[0.06em] text-gold-deep uppercase">Pet đồng hành</p>
+                {pet.data.activePet ? (
+                  <>
+                    <h2 className="serif mt-0.5 text-xl font-bold">
+                      {pet.data.activePet.nickname || getPetSpeciesDef(pet.data.activePet.speciesId).stages[pet.data.activePet.displayStage - 1].name}
+                    </h2>
+                    <p className="text-xs text-ink-soft">
+                      Lv.{pet.data.activePet.level} · Bậc {pet.data.activePet.stage}/3 · Bộ sưu tập {pet.data.pets.length}/12
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <h2 className="serif mt-0.5 text-xl font-bold">Chưa có Pet đồng hành</h2>
+                    <p className="text-xs text-ink-soft">Hoàn thành nhiệm vụ hoặc đổi điểm lấy trứng để ấp nở Pet đầu tiên.</p>
+                  </>
+                )}
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {pet.data.incubators.some((s) => s.readyToHatch) ? (
+                <Badge tone="warn">Trứng sẵn sàng nở!</Badge>
+              ) : null}
+              {pet.data.quests.some((q) => q.claimable) ? (
+                <Badge tone="olive">Có quà nhiệm vụ</Badge>
+              ) : null}
+              <Link to="/pets" className={buttonClasses('navy')}>
+                Mở Vườn Pet →
+              </Link>
+            </div>
+          </div>
+        </Card>
+      ) : null}
 
       <Card className={due.length > 0 ? 'border-l-4 border-l-crimson p-6' : 'p-6'}>
         <div className="flex flex-wrap items-start justify-between gap-3">
