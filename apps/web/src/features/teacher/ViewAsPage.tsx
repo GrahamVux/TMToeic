@@ -62,9 +62,9 @@ export function ViewAsPage() {
   return (
     <div className="space-y-6">
       <header>
-        <p className="text-xs tracking-[0.18em] text-gold-deep uppercase">Quản trị</p>
+        <p className="text-[13px] font-semibold tracking-[0.06em] text-gold-deep uppercase">Quản trị</p>
         <h1 className="serif mt-2 text-3xl sm:text-4xl">Giả lập góc nhìn</h1>
-        <p className="mt-2 max-w-2xl text-sm text-ink/60">
+        <p className="mt-2 max-w-2xl text-sm text-ink-soft">
           Chọn một tài khoản để xem hệ thống đúng như người đó thấy. Chế độ này chỉ để xem: mọi thao tác lưu, nộp bài hay chỉnh sửa đều bị chặn nên dữ liệu thật không bị thay đổi. Mỗi lần mở đều được ghi vào nhật ký.
         </p>
       </header>
@@ -80,8 +80,8 @@ export function ViewAsPage() {
               setQ('')
             }}
             className={cn(
-              'flex items-start gap-3 rounded-2xl border p-4 text-left transition',
-              role === t.role ? 'border-gold-deep bg-teal-soft shadow-sm' : 'border-gold/30 bg-white hover:border-gold-deep/60',
+              'flex items-start gap-3 rounded-2xl border p-4 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50',
+              role === t.role ? 'border-gold-deep bg-teal-soft shadow-sm' : 'border-gold/30 bg-cream hover:border-gold-deep/60',
             )}
           >
             <span className={cn('flex size-10 shrink-0 items-center justify-center rounded-full', role === t.role ? 'bg-button text-button-ink' : 'bg-teal-soft text-gold-deep')}>
@@ -89,7 +89,7 @@ export function ViewAsPage() {
             </span>
             <span>
               <span className="block text-sm font-semibold">{t.label}</span>
-              <span className="mt-0.5 block text-[13px] text-ink/60">{t.hint}</span>
+              <span className="mt-0.5 block text-[15px] text-ink-soft">{t.hint}</span>
             </span>
           </button>
         ))}
@@ -107,7 +107,8 @@ export function ViewAsPage() {
           <input
             key={role}
             name="q"
-            className="h-10 min-w-0 flex-1 rounded-xl border border-ink/12 px-3 text-sm"
+            aria-label={role === 'STUDENT' ? 'Tìm theo tên hoặc mã học viên' : 'Tìm theo tên hoặc tên đăng nhập'}
+            className="h-10 min-w-0 flex-1 rounded-xl border border-ink/12 bg-cream px-3 text-sm outline-none focus:border-button focus:ring-2 focus:ring-button/30"
             placeholder={role === 'STUDENT' ? 'Tìm theo tên hoặc mã học viên' : 'Tìm theo tên hoặc tên đăng nhập'}
           />
           <Button type="submit" variant="navy">
@@ -115,9 +116,19 @@ export function ViewAsPage() {
           </Button>
         </form>
 
-        {error ? <p className="mt-3 text-sm text-coral" role="alert">{error}</p> : null}
+        {list.error ? (
+          <p className="mt-3 rounded-xl border border-danger/25 bg-danger-soft px-3 py-2 text-sm text-danger" role="alert">
+            Không tải được danh sách tài khoản mới nhất.
+          </p>
+        ) : null}
 
-        <p className="mt-4 text-sm text-ink/55">
+        {error ? (
+          <p className="mt-3 rounded-xl border border-danger/25 bg-danger-soft px-3 py-2 text-sm text-danger" role="alert">
+            {error}
+          </p>
+        ) : null}
+
+        <p className="mt-4 text-sm text-ink-soft">
           {list.isPending ? 'Đang tải…' : `${list.data?.total ?? 0} ${role === 'STUDENT' ? 'học sinh' : 'giáo viên'} đang hoạt động`}
           {list.data && list.data.total > list.data.items.length ? ` · hiển thị ${list.data.items.length} đầu tiên, hãy tìm theo tên để thu hẹp` : ''}
         </p>
@@ -129,13 +140,13 @@ export function ViewAsPage() {
               <li key={user.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
                 <div className="min-w-0">
                   <p className="flex items-center gap-2 text-sm font-semibold">
-                    <AccountAvatar name={user.fullName} url={user.avatarUrl} /><span className="truncate">{user.fullName}</span>
+                    <AccountAvatar name={user.fullName} url={user.avatarUrl} frameId={user.avatarFrame} /><span className="truncate">{user.fullName}</span>
                   </p>
-                  <p className="mt-0.5 text-xs text-ink/55">
+                  <p className="mt-0.5 text-xs text-ink-soft">
                     {role === 'STUDENT' ? `Mã HV: ${user.studentCode ?? user.username}${user.className ? ` · Lớp ${user.className}` : ''}` : user.username}
                   </p>
                   {role === 'TEACHER' ? (
-                    <p className="mt-1 text-xs text-ink/55">{grants.length ? grants.join(' · ') : 'Chưa được cấp quyền nào'}</p>
+                    <p className="mt-1 text-xs text-ink-soft">{grants.length ? grants.join(' · ') : 'Chưa được cấp quyền nào'}</p>
                   ) : null}
                 </div>
                 <Button type="button" disabled={opening !== null} onClick={() => void open(user)}>
@@ -146,7 +157,7 @@ export function ViewAsPage() {
             )
           })}
         </ul>
-        {list.data && list.data.items.length === 0 ? <p className="py-6 text-center text-sm text-ink/50">Không có tài khoản phù hợp với {current.label.toLowerCase()}.</p> : null}
+        {list.data && list.data.items.length === 0 ? <p className="py-6 text-center text-sm text-ink-soft">Không có tài khoản phù hợp với {current.label.toLowerCase()}.</p> : null}
       </Card>
     </div>
   )

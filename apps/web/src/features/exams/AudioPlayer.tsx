@@ -60,10 +60,30 @@ function TrackAudio({
   const [rate, setRate] = useState<number>(1)
   const [failed, setFailed] = useState(false)
   const [recovering, setRecovering] = useState(false)
+  const [reloadNonce, setReloadNonce] = useState(0)
 
   useEffect(() => {
     if (!active) ref.current?.pause()
   }, [active])
+
+  useEffect(() => {
+    if (reloadNonce > 0) ref.current?.load()
+  }, [reloadNonce, url])
+
+  async function retry() {
+    if (recovering) return
+    refreshes.current = 0
+    setFailed(false)
+    setRecovering(true)
+    try {
+      await refreshUrls()
+      setReloadNonce((n) => n + 1)
+    } catch {
+      setFailed(true)
+    } finally {
+      setRecovering(false)
+    }
+  }
 
   function toggle() {
     const el = ref.current
@@ -128,17 +148,17 @@ function TrackAudio({
       />
       {active ? (
         <div className="rounded-2xl bg-teal-soft px-4 py-3" role="group" aria-label="Trình phát audio">
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <button
               type="button"
               onClick={toggle}
               disabled={failed}
               aria-label={playing ? 'Tạm dừng' : 'Phát audio'}
-              className="grid size-10 shrink-0 place-items-center rounded-full bg-button text-button-ink disabled:opacity-40"
+              className="grid size-11 shrink-0 place-items-center rounded-full bg-button text-button-ink transition hover:bg-button-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50 disabled:opacity-40"
             >
               {playing ? <Pause className="size-5" /> : <Play className="size-5" />}
             </button>
-            <div className="min-w-0 flex-1">
+            <div className="order-last w-full sm:order-none sm:min-w-0 sm:flex-1">
               <p className="flex items-center gap-1.5 text-xs font-semibold text-teal uppercase">
                 <Headphones className="size-4" /> Listening • {track.label}
               </p>
@@ -154,10 +174,13 @@ function TrackAudio({
                   if (el) el.currentTime = Number(e.target.value)
                 }}
                 aria-label="Vị trí audio"
-                className={cn('mt-1 h-1.5 w-full accent-gold-deep', !seekable && 'cursor-not-allowed opacity-70')}
+                className={cn(
+                  'mt-1 h-1.5 w-full rounded accent-gold-deep focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50',
+                  !seekable && 'cursor-not-allowed opacity-70',
+                )}
               />
             </div>
-            <span className="font-mono text-xs text-ink/60 tabular-nums" aria-label="Thời gian">
+            <span className="font-mono text-xs text-ink-soft tabular-nums" aria-label="Thời gian">
               {formatClock(time)} / {duration ? formatClock(duration) : '--:--'}
             </span>
             {speedControl ? (
@@ -169,7 +192,7 @@ function TrackAudio({
                   setRate(next)
                   if (ref.current) ref.current.playbackRate = next
                 }}
-                className="rounded-lg border border-ink/10 bg-white px-2 py-1 text-xs"
+                className="min-h-10 rounded-lg border border-ink/15 bg-cream px-2.5 py-1 text-xs font-medium text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50"
               >
                 {PLAYBACK_RATES.map((r) => (
                   <option key={r} value={r}>{r}x</option>
@@ -177,17 +200,29 @@ function TrackAudio({
               </select>
             ) : null}
           </div>
-          <p className="mt-2 text-xs text-ink/55" role="status" aria-live="polite">
-            {failed
-              ? 'Không phát được audio (link hết hạn hoặc mất kết nối). Hãy tải lại trang rồi thử lại — đáp án của bạn vẫn được lưu.'
-              : recovering
-                ? 'Đang kết nối lại audio…'
-                : !seekable
-                  ? 'Chế độ thi thử: audio phát liền mạch, không tua lại hay đổi tốc độ. Bấm ▶ để bắt đầu nghe.'
-                  : playing || time > 0
-                    ? duration ? `Còn ${formatClock(remaining)}` : ''
-                    : 'Bấm ▶ để bắt đầu nghe.'}
-          </p>
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-ink-soft" role="status" aria-live="polite">
+            <p>
+              {failed
+                ? 'Không phát được audio (link hết hạn hoặc mất kết nối). Thử tải lại audio — đáp án của bạn vẫn được lưu.'
+                : recovering
+                  ? 'Đang kết nối lại audio…'
+                  : !seekable
+                    ? 'Chế độ thi thử: audio phát liền mạch, không tua lại hay đổi tốc độ. Bấm ▶ để bắt đầu nghe.'
+                    : playing || time > 0
+                      ? duration ? `Còn ${formatClock(remaining)}` : ''
+                      : 'Bấm ▶ để bắt đầu nghe.'}
+            </p>
+            {failed ? (
+              <button
+                type="button"
+                disabled={recovering}
+                onClick={() => void retry()}
+                className="min-h-10 shrink-0 rounded-full border border-gold/40 bg-cream px-3 py-1 font-semibold text-gold-deep transition hover:bg-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50 disabled:opacity-50"
+              >
+                {recovering ? 'Đang tải…' : 'Thử tải lại audio'}
+              </button>
+            ) : null}
+          </div>
         </div>
       ) : null}
     </>

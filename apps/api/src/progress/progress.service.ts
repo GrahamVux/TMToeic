@@ -8,22 +8,22 @@ import {
   PART_SEED,
   type AttemptSummaryDto,
   type ClassReportDto,
+  type ExamAnalysisDto,
+  type ExamAnalysisQuestionDto,
+  type ExamAnalysisStudentDto,
+  type ExamPartDetailDto,
+  type ExamPartQuestionStatDto,
+  type ExamPartStudentStatDto,
   type ExamReportDto,
+  type ExamScoreBucketDto,
   type ExamReportItemDto,
   type ExamReportPartDto,
   type ExamStatus,
   type PartStatDto,
   type ScorePointDto,
   type SetGoalInput,
+  type SetStudentThemeInput,
   type SkillStatDto,
-  HONOR_BOARD_SIZE,
-  XP_PER_CORRECT,
-  assignCenterPlaces,
-  rankFromXp,
-  type HonorBoardDto,
-  type HonorCenterEntry,
-  type HonorStudentEntry,
-  type StaffHonorDto,
   type StudentDashboardDto,
   type StudentProgressDto,
   type UpdateProfileInput,
@@ -31,29 +31,21 @@ import {
   remainingToGoal,
   goalFromStored,
 } from '@toeic/shared'
-import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm'
 import { AuditService } from '../audit/audit.service'
 import { AppException } from '../common/app-exception'
 import { DB, type Db } from '../db/database.module'
-import { attempts, assignments, classMembers, classes, classTeachers, exams, siteSettings, users } from '../db/schema'
+import { attempts, assignments, classes, classMembers, classTeachers, examParts, exams, parts, users } from '../db/schema'
+import { SiteService } from '../site/site.service'
 import { toUserDto } from '../users/user.mapper'
+import { HonorRewardsService } from './honor-rewards.service'
 
 /** Class is in Vietnam: "today" and "this week" follow local time, not the server's. */
 export const TZ = 'Asia/Ho_Chi_Minh'
 const TZ_SQL = sql.raw(`'${TZ}'`)
-const XP_PER_CORRECT_SQL = sql.raw(String(XP_PER_CORRECT))
 const HISTORY_SIZE = 12
 
 type Rows<T> = { rows: T[] }
-
-type HonorSnapshot = {
-  enabled: boolean
-  weekStart: string
-  year: number
-  xpByUser: Map<string, { name: string; weeklyXp: number; yearlyXp: number; classXp: number }>
-  members: Array<{ userId: string; classId: string; className: string; avatarUrl: string | null }>
-  resets: Map<string, string | null>
-}
 
 const dayFormat = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' })
 export const localDay = (d: Date) => dayFormat.format(d) // YYYY-MM-DD in TZ
@@ -153,6 +145,8 @@ export class ProgressService {
   constructor(
     @Inject(DB) private readonly db: Db,
     private readonly audit: AuditService,
+    private readonly honorRewards: HonorRewardsService,
+    private readonly site: SiteService,
   ) {}
 
   async studentDashboard(userId: string, now = new Date()): Promise<StudentDashboardDto> {
@@ -234,7 +228,7 @@ export class ProgressService {
         localDay(now),
       ),
       weekStart,
-      honor: await this.honorBoard(userId, now, weekStart),
+      honor: await this.honorRewards.honorBoard(userId, now),
       skills,
     }
   }
@@ -564,6 +558,408 @@ export class ProgressService {
     return { exams }
   }
 
+  /** Per-part question and student breakdown for one exam. Teachers only count students in the classes they manage. */
+  async examPartDetail(examId: string, partCode: string, teacherId?: string): Promise<ExamPartDetailDto> {
+    const [examPart] = await this.db
+      .select({ id: examParts.id })
+      .from(examParts)
+      .innerJoin(parts, eq(parts.id, examParts.partId))
+      .where(and(eq(examParts.examId, examId), eq(parts.code, partCode)))
+      .limit(1)
+    if (!examPart) throw AppException.notFound('Không tìm thấy phần thi trong bộ đề')
+
+    const scope = teacherId
+      ? sql`and a.user_id in (select cm.user_id from class_members cm join class_teachers ct on ct.class_id = cm.class_id where ct.user_id = ${teacherId}::uuid)`
+      : sql``
+
+    const scopedAttemptsCte = sql`
+      with scoped_attempts as (
+        select a.id, a.user_id
+        from attempts a
+        where a.exam_id = ${examId}::uuid
+          and a.status in ('SUBMITTED', 'EXPIRED')
+          and exists (
+            select 1
+            from jsonb_array_elements_text(a.part_codes) pc
+            where pc = ${partCode}
+          )
+          ${scope}
+      )`
+
+    const [attemptCountRows, questionRows, wrongRows, studentRows] = await Promise.all([
+      this.db.execute(sql`
+        ${scopedAttemptsCte}
+        select count(*)::int as total from scoped_attempts`) as unknown as Promise<Rows<{ total: number }>>,
+      this.db.execute(sql`
+        ${scopedAttemptsCte}
+        select q.id as question_id,
+               q.question_number,
+               count(aa.id) filter (where aa.is_correct is not null)::int as answered,
+               count(aa.id) filter (where aa.is_correct is true)::int as correct,
+               round(avg(aa.time_spent_seconds) filter (where aa.time_spent_seconds is not null))::int as avg_seconds
+        from questions q
+        left join (
+          select aa.id, aa.question_id, aa.is_correct, aa.time_spent_seconds
+          from attempt_answers aa
+          join scoped_attempts sa on sa.id = aa.attempt_id
+        ) aa on aa.question_id = q.id
+        where q.exam_part_id = ${examPart.id}::uuid
+        group by q.id, q.question_number
+        order by q.question_number asc`) as unknown as Promise<
+        Rows<{
+          question_id: string
+          question_number: number
+          answered: number
+          correct: number
+          avg_seconds: number | null
+        }>
+      >,
+      this.db.execute(sql`
+        ${scopedAttemptsCte}
+        select aa.question_id,
+               qo.option_key,
+               count(*)::int as wrong_count
+        from attempt_answers aa
+        join scoped_attempts sa on sa.id = aa.attempt_id
+        join questions q on q.id = aa.question_id and q.exam_part_id = ${examPart.id}::uuid
+        join question_options qo on qo.id = aa.selected_option_id
+        where aa.is_correct is false and aa.selected_option_id is not null
+        group by aa.question_id, qo.option_key
+        order by aa.question_id asc, count(*) desc, qo.option_key asc`) as unknown as Promise<
+        Rows<{ question_id: string; option_key: string; wrong_count: number }>
+      >,
+      this.db.execute(sql`
+        ${scopedAttemptsCte}
+        select u.id as user_id,
+               u.full_name,
+               u.student_code,
+               count(distinct sa.id)::int as attempts,
+               count(aa.id) filter (where aa.is_correct is not null)::int as answered,
+               count(aa.id) filter (where aa.is_correct is true)::int as correct,
+               round(avg(aa.time_spent_seconds) filter (where aa.time_spent_seconds is not null))::int as avg_seconds
+        from scoped_attempts sa
+        join users u on u.id = sa.user_id
+        left join (
+          select aa.id, aa.attempt_id, aa.is_correct, aa.time_spent_seconds
+          from attempt_answers aa
+          join questions q on q.id = aa.question_id and q.exam_part_id = ${examPart.id}::uuid
+        ) aa on aa.attempt_id = sa.id
+        group by u.id, u.full_name, u.student_code`) as unknown as Promise<
+        Rows<{
+          user_id: string
+          full_name: string
+          student_code: string | null
+          attempts: number
+          answered: number
+          correct: number
+          avg_seconds: number | null
+        }>
+      >,
+    ])
+
+    const totalScopedAttempts = Number(attemptCountRows.rows[0]?.total ?? 0)
+    const topWrongByQuestion = new Map<string, { key: string; count: number }>()
+    for (const row of wrongRows.rows) {
+      if (!topWrongByQuestion.has(row.question_id)) {
+        topWrongByQuestion.set(row.question_id, { key: row.option_key, count: Number(row.wrong_count) })
+      }
+    }
+
+    const compareAccuracyAsc = (a: number | null, b: number | null) => {
+      if (a === null && b === null) return 0
+      if (a === null) return 1
+      if (b === null) return -1
+      return a - b
+    }
+
+    const questions: ExamPartQuestionStatDto[] = questionRows.rows
+      .map((row) => {
+        const answered = Number(row.answered)
+        const correct = Number(row.correct)
+        const blank = Math.max(0, totalScopedAttempts - answered)
+        const wrong = topWrongByQuestion.get(row.question_id)
+        return {
+          questionId: row.question_id,
+          questionNumber: Number(row.question_number),
+          answered,
+          blank,
+          correct,
+          accuracy: pct(correct, answered),
+          avgSeconds: row.avg_seconds === null || row.avg_seconds === undefined ? null : Number(row.avg_seconds),
+          topWrongOptionKey: wrong?.key ?? null,
+          topWrongCount: wrong?.count ?? 0,
+        }
+      })
+      .sort((a, b) => compareAccuracyAsc(a.accuracy, b.accuracy) || a.questionNumber - b.questionNumber)
+
+    const students: ExamPartStudentStatDto[] = studentRows.rows
+      .map((row) => {
+        const answered = Number(row.answered)
+        const correct = Number(row.correct)
+        return {
+          userId: row.user_id,
+          fullName: row.full_name,
+          studentCode: row.student_code,
+          attempts: Number(row.attempts),
+          answered,
+          correct,
+          accuracy: pct(correct, answered),
+          avgSeconds: row.avg_seconds === null || row.avg_seconds === undefined ? null : Number(row.avg_seconds),
+        }
+      })
+      .sort((a, b) => compareAccuracyAsc(a.accuracy, b.accuracy) || a.fullName.localeCompare(b.fullName, 'vi'))
+
+    const timed = questions.filter((q) => q.avgSeconds !== null && q.answered > 0)
+    const timedAnswers = timed.reduce((sum, q) => sum + q.answered, 0)
+    const avgSeconds = timedAnswers
+      ? Math.round(timed.reduce((sum, q) => sum + q.avgSeconds! * q.answered, 0) / timedAnswers)
+      : null
+    const totalQuestions = questions.length
+    const totalBlank = questions.reduce((sum, q) => sum + q.blank, 0)
+    const blankRate = totalScopedAttempts * totalQuestions > 0 ? pct(totalBlank, totalScopedAttempts * totalQuestions) : null
+
+    return {
+      examId,
+      partCode,
+      totalQuestions,
+      avgSeconds,
+      blankRate,
+      questions,
+      students,
+    }
+  }
+
+  /** Whole-exam analysis: score distribution, all questions across parts, and student breakdown. */
+  async examAnalysis(examId: string, teacherId?: string): Promise<ExamAnalysisDto> {
+    const [examRow] = await this.db
+      .select({ id: exams.id })
+      .from(exams)
+      .where(eq(exams.id, examId))
+      .limit(1)
+    if (!examRow) throw AppException.notFound('Không tìm thấy bộ đề')
+
+    const scope = teacherId
+      ? sql`and a.user_id in (select cm.user_id from class_members cm join class_teachers ct on ct.class_id = cm.class_id where ct.user_id = ${teacherId}::uuid)`
+      : sql``
+
+    const scopedAttemptsCte = sql`
+      with scoped_attempts as (
+        select a.id, a.user_id, a.total_score, a.part_codes, a.submitted_at, a.started_at
+        from attempts a
+        where a.exam_id = ${examId}::uuid
+          and a.status in ('SUBMITTED', 'EXPIRED')
+          ${scope}
+      )`
+
+    const [examPartRows, scoreRows, partCountRows, questionRows, wrongRows, studentRows] = await Promise.all([
+      this.db.execute(sql`
+        select p.code as part_code
+        from exam_parts ep
+        join parts p on p.id = ep.part_id
+        where ep.exam_id = ${examId}::uuid
+        order by ep.display_order asc`) as unknown as Promise<Rows<{ part_code: string }>>,
+      this.db.execute(sql`
+        ${scopedAttemptsCte}
+        select max(total_score)::int as highest_score,
+               min(total_score)::int as lowest_score,
+               round(avg(total_score))::int as average_score,
+               count(*) filter (where total_score < 450)::int as b0,
+               count(*) filter (where total_score >= 450 and total_score < 600)::int as b1,
+               count(*) filter (where total_score >= 600 and total_score < 750)::int as b2,
+               count(*) filter (where total_score >= 750 and total_score < 900)::int as b3,
+               count(*) filter (where total_score >= 900)::int as b4
+        from scoped_attempts
+        where total_score is not null`) as unknown as Promise<
+        Rows<{
+          highest_score: number | null
+          lowest_score: number | null
+          average_score: number | null
+          b0: number
+          b1: number
+          b2: number
+          b3: number
+          b4: number
+        }>
+      >,
+      this.db.execute(sql`
+        ${scopedAttemptsCte}
+        select p.code as part_code,
+               count(sa.id)::int as attempt_count
+        from exam_parts ep
+        join parts p on p.id = ep.part_id
+        left join scoped_attempts sa on exists (
+          select 1 from jsonb_array_elements_text(sa.part_codes) pc where pc = p.code
+        )
+        where ep.exam_id = ${examId}::uuid
+        group by p.code`) as unknown as Promise<Rows<{ part_code: string; attempt_count: number }>>,
+      this.db.execute(sql`
+        ${scopedAttemptsCte}
+        select q.id as question_id,
+               p.code as part_code,
+               q.question_number,
+               count(aa.id) filter (where aa.is_correct is not null)::int as answered,
+               count(aa.id) filter (where aa.is_correct is true)::int as correct,
+               round(avg(aa.time_spent_seconds) filter (where aa.time_spent_seconds is not null))::int as avg_seconds
+        from questions q
+        join exam_parts ep on ep.id = q.exam_part_id
+        join parts p on p.id = ep.part_id
+        left join (
+          select aa.id, aa.question_id, aa.is_correct, aa.time_spent_seconds
+          from attempt_answers aa
+          join scoped_attempts sa on sa.id = aa.attempt_id
+        ) aa on aa.question_id = q.id
+        where ep.exam_id = ${examId}::uuid
+        group by q.id, p.code, q.question_number
+        order by q.question_number asc`) as unknown as Promise<
+        Rows<{
+          question_id: string
+          part_code: string
+          question_number: number
+          answered: number
+          correct: number
+          avg_seconds: number | null
+        }>
+      >,
+      this.db.execute(sql`
+        ${scopedAttemptsCte}
+        select aa.question_id,
+               qo.option_key,
+               count(*)::int as wrong_count
+        from attempt_answers aa
+        join scoped_attempts sa on sa.id = aa.attempt_id
+        join questions q on q.id = aa.question_id
+        join exam_parts ep on ep.id = q.exam_part_id and ep.exam_id = ${examId}::uuid
+        join question_options qo on qo.id = aa.selected_option_id
+        where aa.is_correct is false and aa.selected_option_id is not null
+        group by aa.question_id, qo.option_key
+        order by aa.question_id asc, count(*) desc, qo.option_key asc`) as unknown as Promise<
+        Rows<{ question_id: string; option_key: string; wrong_count: number }>
+      >,
+      this.db.execute(sql`
+        ${scopedAttemptsCte},
+        latest_scores as (
+          select distinct on (user_id) user_id, total_score as latest_score
+          from scoped_attempts
+          where total_score is not null
+          order by user_id, submitted_at desc nulls last, started_at desc, id desc
+        ),
+        answer_stats as (
+          select sa.user_id,
+                 count(aa.id) filter (where aa.is_correct is not null)::int as answered,
+                 count(aa.id) filter (where aa.is_correct is true)::int as correct,
+                 round(avg(aa.time_spent_seconds) filter (where aa.time_spent_seconds is not null))::int as avg_seconds
+          from scoped_attempts sa
+          join attempt_answers aa on aa.attempt_id = sa.id
+          join questions q on q.id = aa.question_id
+          join exam_parts ep on ep.id = q.exam_part_id and ep.exam_id = ${examId}::uuid
+          group by sa.user_id
+        )
+        select u.id as user_id,
+               u.full_name,
+               u.student_code,
+               count(distinct sa.id)::int as attempts,
+               max(sa.total_score)::int as best_score,
+               ls.latest_score::int as latest_score,
+               coalesce(ast.answered, 0)::int as answered,
+               coalesce(ast.correct, 0)::int as correct,
+               ast.avg_seconds::int as avg_seconds
+        from scoped_attempts sa
+        join users u on u.id = sa.user_id
+        left join latest_scores ls on ls.user_id = u.id
+        left join answer_stats ast on ast.user_id = u.id
+        group by u.id, u.full_name, u.student_code, ls.latest_score, ast.answered, ast.correct, ast.avg_seconds`) as unknown as Promise<
+        Rows<{
+          user_id: string
+          full_name: string
+          student_code: string | null
+          attempts: number
+          best_score: number | null
+          latest_score: number | null
+          answered: number
+          correct: number
+          avg_seconds: number | null
+        }>
+      >,
+    ])
+
+    const scoreRow = scoreRows.rows[0]
+    const scoreDistribution: ExamScoreBucketDto[] = [
+      { label: '< 450', min: 0, max: 449, count: Number(scoreRow?.b0 ?? 0) },
+      { label: '450–595', min: 450, max: 599, count: Number(scoreRow?.b1 ?? 0) },
+      { label: '600–745', min: 600, max: 749, count: Number(scoreRow?.b2 ?? 0) },
+      { label: '750–895', min: 750, max: 899, count: Number(scoreRow?.b3 ?? 0) },
+      { label: '900+', min: 900, max: null, count: Number(scoreRow?.b4 ?? 0) },
+    ]
+
+    const partAttemptMap = new Map(partCountRows.rows.map((r) => [r.part_code, Number(r.attempt_count)]))
+    const topWrongByQuestion = new Map<string, { key: string; count: number }>()
+    for (const row of wrongRows.rows) {
+      if (!topWrongByQuestion.has(row.question_id)) {
+        topWrongByQuestion.set(row.question_id, { key: row.option_key, count: Number(row.wrong_count) })
+      }
+    }
+
+    const compareAccuracyAsc = (a: number | null, b: number | null) => {
+      if (a === null && b === null) return 0
+      if (a === null) return 1
+      if (b === null) return -1
+      return a - b
+    }
+
+    const questions: ExamAnalysisQuestionDto[] = questionRows.rows
+      .map((row) => {
+        const answered = Number(row.answered)
+        const correct = Number(row.correct)
+        const partAttempts = partAttemptMap.get(row.part_code) ?? 0
+        const blank = Math.max(0, partAttempts - answered)
+        const wrong = topWrongByQuestion.get(row.question_id)
+        return {
+          questionId: row.question_id,
+          partCode: row.part_code,
+          questionNumber: Number(row.question_number),
+          answered,
+          blank,
+          correct,
+          accuracy: pct(correct, answered),
+          avgSeconds: row.avg_seconds === null || row.avg_seconds === undefined ? null : Number(row.avg_seconds),
+          topWrongOptionKey: wrong?.key ?? null,
+          topWrongCount: wrong?.count ?? 0,
+        }
+      })
+      .sort((a, b) => compareAccuracyAsc(a.accuracy, b.accuracy) || a.questionNumber - b.questionNumber)
+
+    const students: ExamAnalysisStudentDto[] = studentRows.rows
+      .map((row) => {
+        const answered = Number(row.answered)
+        const correct = Number(row.correct)
+        return {
+          userId: row.user_id,
+          fullName: row.full_name,
+          studentCode: row.student_code,
+          attempts: Number(row.attempts),
+          bestScore: row.best_score === null || row.best_score === undefined ? null : Number(row.best_score),
+          latestScore: row.latest_score === null || row.latest_score === undefined ? null : Number(row.latest_score),
+          answered,
+          correct,
+          accuracy: pct(correct, answered),
+          avgSeconds: row.avg_seconds === null || row.avg_seconds === undefined ? null : Number(row.avg_seconds),
+        }
+      })
+      .sort((a, b) => compareAccuracyAsc(a.accuracy, b.accuracy) || a.fullName.localeCompare(b.fullName, 'vi'))
+
+    return {
+      examId,
+      totalQuestions: questions.length,
+      parts: examPartRows.rows.map((r) => r.part_code),
+      highestScore: scoreRow?.highest_score === null || scoreRow?.highest_score === undefined ? null : Number(scoreRow.highest_score),
+      lowestScore: scoreRow?.lowest_score === null || scoreRow?.lowest_score === undefined ? null : Number(scoreRow.lowest_score),
+      averageScore: scoreRow?.average_score === null || scoreRow?.average_score === undefined ? null : Number(scoreRow.average_score),
+      scoreDistribution,
+      questions,
+      students,
+    }
+  }
+
   private async activeDays(userId: string): Promise<string[]> {
     const res = (await this.db.execute(sql`
       select distinct to_char(aa.answered_at at time zone ${TZ_SQL}, 'YYYY-MM-DD') as day
@@ -612,228 +1008,33 @@ export class ProgressService {
     }
   }
 
-  /**
-   * Yearly EXP boards. Both the class board and the center board count EXP since 1 January.
-   * An admin reset moves one class board's start to that moment; the center board stays on the calendar year.
-   * A sentence pattern awards XP_PER_CORRECT the first time it is answered correctly inside the board's window.
-   * Rank uses the EXP shown on that board; 300 EXP is one rank.
-   * On the center board, 1st place needs 2000 EXP and 2nd and 3rd need 1500. Later places have no minimum.
-   */
-  private async honorBoard(userId: string, now: Date, weekStart: string): Promise<HonorBoardDto> {
-    const snap = await this.honorSnapshot(now, weekStart)
-    const empty = (): HonorBoardDto => ({
-      enabled: snap.enabled,
-      weekStart: snap.weekStart,
-      year: snap.year,
-      className: null,
-      me: { weeklyXp: 0, yearlyXp: 0, rank: rankFromXp(0) },
-      classBoard: { entries: [], you: null, participants: 0, resetAt: null },
-      centerBoard: [],
+  async setThemePreset(userId: string, input: SetStudentThemeInput, ip?: string): Promise<UserDto> {
+    if (input.themePreset !== null) {
+      const site = await this.site.get()
+      if (!site.studentAllowedThemes.includes(input.themePreset)) {
+        throw AppException.forbidden('Chủ đề giao diện này hiện chưa được quản trị viên mở cho học viên.')
+      }
+    }
+    const [row] = await this.db
+      .update(users)
+      .set({ themePreset: input.themePreset, updatedAt: new Date() })
+      .where(eq(users.id, userId))
+      .returning()
+    if (!row) throw AppException.notFound('Không tìm thấy tài khoản')
+    const [classroom] = await this.db
+      .select({ id: classes.id, name: classes.name })
+      .from(classMembers)
+      .innerJoin(classes, eq(classes.id, classMembers.classId))
+      .where(eq(classMembers.userId, userId))
+      .limit(1)
+    await this.audit.log({
+      action: 'THEME_PRESET_UPDATED',
+      actorId: userId,
+      entityType: 'user',
+      entityId: userId,
+      metadata: { themePreset: input.themePreset },
+      ip,
     })
-    if (!snap.enabled) return empty()
-
-    const mine = snap.members.find((row) => row.userId === userId) ?? null
-    const meXp = snap.xpByUser.get(userId) ?? { name: '', weeklyXp: 0, yearlyXp: 0, classXp: 0 }
-    const ranked = this.rankClass(snap, mine?.classId ?? null, userId)
-    return {
-      enabled: true,
-      weekStart: snap.weekStart,
-      year: snap.year,
-      className: mine?.className ?? null,
-      me: { weeklyXp: meXp.weeklyXp, yearlyXp: meXp.yearlyXp, rank: rankFromXp(meXp.yearlyXp) },
-      classBoard: {
-        entries: ranked.slice(0, HONOR_BOARD_SIZE),
-        you: ranked.find((row) => row.you) ?? null,
-        participants: ranked.length,
-        resetAt: mine ? (snap.resets.get(mine.classId) ?? null) : null,
-      },
-      centerBoard: this.centerStudents(snap, userId, new Set()),
-    }
-  }
-
-  /**
-   * Staff view. A teacher sees student names on the class boards only for classes they manage.
-   * Every board ranks by EXP since 1 January. An admin reset restarts one class board only.
-   * An admin sees every class roster.
-   */
-  async staffHonor(actor: { id: string; role: string }, now = new Date()): Promise<StaffHonorDto> {
-    const weekRows = (await this.db.execute(sql`select to_char(date_trunc('week', ${now.toISOString()}::timestamptz at time zone ${TZ_SQL}), 'YYYY-MM-DD') as day`)) as unknown as Rows<{ day: string }>
-    const weekStart = weekRows.rows[0]?.day ?? localDay(now)
-    const snap = await this.honorSnapshot(now, weekStart)
-    const managed =
-      actor.role === 'ADMIN'
-        ? null
-        : new Set(
-            (
-              await this.db.select({ classId: classTeachers.classId }).from(classTeachers).where(eq(classTeachers.userId, actor.id))
-            ).map((row) => row.classId),
-          )
-    const roomRows =
-      managed === null
-        ? await this.db.select({ id: classes.id, name: classes.name }).from(classes).where(isNull(classes.closedAt))
-        : await this.db
-            .select({ id: classes.id, name: classes.name })
-            .from(classes)
-            .innerJoin(classTeachers, eq(classTeachers.classId, classes.id))
-            .where(and(eq(classTeachers.userId, actor.id), isNull(classes.closedAt)))
-    if (!snap.enabled) {
-      return { enabled: false, weekStart: snap.weekStart, year: snap.year, classes: [], centerBoard: [] }
-    }
-    return {
-      enabled: true,
-      weekStart: snap.weekStart,
-      year: snap.year,
-      classes: roomRows
-        .map((room) => {
-          const entries = this.rankClass(snap, room.id, null)
-          return { classId: room.id, className: room.name, entries, participants: entries.length, resetAt: snap.resets.get(room.id) ?? null }
-        })
-        .sort((a, b) => a.className.localeCompare(b.className, 'vi')),
-      centerBoard: this.centerStudents(snap, null, managed ?? new Set()),
-    }
-  }
-
-  private rankClass(
-    snap: HonorSnapshot,
-    classId: string | null,
-    viewerId: string | null,
-  ): HonorStudentEntry[] {
-    if (!classId) return []
-    return snap.members
-      .filter((row) => row.classId === classId)
-      .map((row) => {
-        const xp = snap.xpByUser.get(row.userId) ?? { name: '', weeklyXp: 0, yearlyXp: 0, classXp: 0 }
-        return { id: row.userId, name: xp.name, avatarUrl: row.avatarUrl, weeklyXp: xp.weeklyXp, yearlyXp: xp.classXp }
-      })
-      .filter((row) => row.yearlyXp > 0)
-      .sort((a, b) => b.yearlyXp - a.yearlyXp || a.name.localeCompare(b.name, 'vi'))
-      .map((row, index) => ({
-        place: index + 1,
-        name: row.name,
-        avatarUrl: row.avatarUrl,
-        weeklyXp: row.weeklyXp,
-        yearlyXp: row.yearlyXp,
-        rank: rankFromXp(row.yearlyXp),
-        you: row.id === viewerId,
-      }))
-  }
-
-  /** Students from every class. Podium places need the center EXP floors; later places are open. The list is empty again on 1 January. */
-  private centerStudents(snap: HonorSnapshot, viewerId: string | null, yours: Set<string>): HonorCenterEntry[] {
-    const rows = snap.members
-      .map((row) => {
-        const xp = snap.xpByUser.get(row.userId) ?? { name: '', weeklyXp: 0, yearlyXp: 0, classXp: 0 }
-        return { id: row.userId, name: xp.name, avatarUrl: row.avatarUrl, classId: row.classId, className: row.className, weeklyXp: xp.weeklyXp, yearlyXp: xp.yearlyXp }
-      })
-      .filter((row) => row.yearlyXp > 0)
-    return assignCenterPlaces(rows).map((row) => ({
-      place: row.place,
-      name: row.name,
-      avatarUrl: row.avatarUrl,
-      className: row.className,
-      weeklyXp: row.weeklyXp,
-      yearlyXp: row.yearlyXp,
-      rank: rankFromXp(row.yearlyXp),
-      you: row.id === viewerId,
-      yours: yours.has(row.classId),
-    }))
-  }
-
-  /** Finished-work EXP and class membership used by both the student board and the staff board. */
-  private async honorSnapshot(now: Date, weekStart: string): Promise<HonorSnapshot> {
-    const iso = now.toISOString()
-    const [settings] = await this.db.select({ enabled: siteSettings.honorBoardEnabled }).from(siteSettings).limit(1)
-    const enabled = settings?.enabled ?? true
-    const yearRows = (await this.db.execute(sql`
-      select to_char(${iso}::timestamptz at time zone ${TZ_SQL}, 'YYYY') as year
-    `)) as unknown as Rows<{ year: string }>
-    const year = Number(yearRows.rows[0]?.year ?? weekStart.slice(0, 4))
-    if (!enabled) return { enabled, weekStart, year, xpByUser: new Map(), members: [], resets: new Map() }
-
-    const [xpRows, memberRows, resetRows] = await Promise.all([
-      this.db.execute(sql`
-        with bounds as (
-          select
-            (date_trunc('week', ${iso}::timestamptz at time zone ${TZ_SQL}) at time zone ${TZ_SQL}) as week_start,
-            (date_trunc('year', ${iso}::timestamptz at time zone ${TZ_SQL}) at time zone ${TZ_SQL}) as year_start
-        ),
-        correct as (
-          select a.user_id, aa.question_id, a.submitted_at
-          from attempt_answers aa
-          join attempts a on a.id = aa.attempt_id
-          cross join bounds b
-          where aa.is_correct = true
-            and a.status in ('SUBMITTED', 'EXPIRED')
-            and a.submitted_at is not null
-            and a.submitted_at <= ${iso}::timestamptz
-            and a.submitted_at >= b.year_start
-        ),
-        first_correct as (
-          select user_id, question_id, min(submitted_at) as first_at
-          from correct
-          group by user_id, question_id
-        ),
-        class_correct as (
-          select a.user_id, aa.question_id, a.submitted_at
-          from attempt_answers aa
-          join attempts a on a.id = aa.attempt_id
-          join class_members cm on cm.user_id = a.user_id
-          join classes c on c.id = cm.class_id
-          cross join bounds b
-          where aa.is_correct = true
-            and a.status in ('SUBMITTED', 'EXPIRED')
-            and a.submitted_at is not null
-            and a.submitted_at <= ${iso}::timestamptz
-            and a.submitted_at >= b.year_start
-            and (c.honor_reset_at is null or a.submitted_at >= c.honor_reset_at)
-        ),
-        class_first as (
-          select user_id, question_id
-          from class_correct
-          group by user_id, question_id
-        )
-        select u.id as id, u.full_name as name,
-               coalesce(w.xp, 0)::int as weekly_xp,
-               coalesce(y.xp, 0)::int as yearly_xp,
-               coalesce(cx.xp, 0)::int as class_xp
-        from users u
-        left join (
-          select f.user_id, (count(*) * ${XP_PER_CORRECT_SQL})::int as xp
-          from first_correct f, bounds b
-          where f.first_at >= b.week_start
-          group by f.user_id
-        ) w on w.user_id = u.id
-        left join (
-          select user_id, (count(*) * ${XP_PER_CORRECT_SQL})::int as xp
-          from first_correct
-          group by user_id
-        ) y on y.user_id = u.id
-        left join (
-          select user_id, (count(*) * ${XP_PER_CORRECT_SQL})::int as xp
-          from class_first
-          group by user_id
-        ) cx on cx.user_id = u.id
-        where u.role = 'STUDENT' and u.status = 'ACTIVE'
-      `) as unknown as Promise<Rows<{ id: string; name: string; weekly_xp: number; yearly_xp: number; class_xp: number }>>,
-      this.db.execute(sql`
-        select cm.user_id as user_id, c.id as class_id, c.name as class_name, u.avatar_url
-        from class_members cm
-        join classes c on c.id = cm.class_id
-        join users u on u.id = cm.user_id
-        where u.role = 'STUDENT' and u.status = 'ACTIVE'
-      `) as unknown as Promise<Rows<{ user_id: string; class_id: string; class_name: string; avatar_url: string | null }>>,
-      this.db.execute(sql`
-        select id as id, honor_reset_at as reset_at from classes
-      `) as unknown as Promise<Rows<{ id: string; reset_at: Date | string | null }>>,
-    ])
-
-    return {
-      enabled: true,
-      weekStart,
-      year,
-      xpByUser: new Map(xpRows.rows.map((row) => [row.id, { name: row.name, weeklyXp: Number(row.weekly_xp), yearlyXp: Number(row.yearly_xp), classXp: Number(row.class_xp) }])),
-      members: memberRows.rows.map((row) => ({ userId: row.user_id, classId: row.class_id, className: row.class_name, avatarUrl: row.avatar_url })),
-      resets: new Map(resetRows.rows.map((row) => [row.id, row.reset_at ? new Date(row.reset_at).toISOString() : null])),
-    }
+    return toUserDto(row, classroom ?? null)
   }
 }

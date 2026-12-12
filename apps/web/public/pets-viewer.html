@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>3D Pet Gallery Viewer — TMToeic</title>
+  <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/4.0.0/model-viewer.min.js"></script>
+  <style>
+    :root { color-scheme: light dark; --bg: #f8fafc; --card: #ffffff; --ink: #0f172a; --muted: #475569; --border: #e2e8f0; --accent: #143899; }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #0b1218; --card: #141b24; --ink: #f8fafc; --muted: #94a3b8; --border: #243040; --accent: #60a5fa; }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--ink); display: grid; grid-template-columns: 300px 1fr; height: 100vh; overflow: hidden; }
+    aside { border-right: 1px solid var(--border); background: var(--card); display: flex; flex-direction: column; overflow: hidden; }
+    .top { padding: 14px; border-bottom: 1px solid var(--border); }
+    .top h1 { margin: 0 0 10px; font-size: 16px; }
+    .tabs { display: flex; gap: 6px; }
+    .tabs button { flex: 1; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--border); background: transparent; color: var(--ink); font-weight: 600; font-size: 12px; cursor: pointer; }
+    .tabs button.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .list { overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
+    .item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; border: 1px solid transparent; background: transparent; color: var(--ink); text-align: left; cursor: pointer; font-size: 13px; }
+    .item:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+    .item.active { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); font-weight: 600; }
+    .item img { width: 36px; height: 36px; border-radius: 8px; object-fit: cover; background: #fff; border: 1px solid var(--border); }
+    main { display: flex; flex-direction: column; padding: 16px; gap: 12px; overflow: hidden; }
+    .bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .bar h2 { margin: 0; font-size: 18px; }
+    .bar .hint { font-size: 12px; color: var(--muted); }
+    .stage { flex: 1; display: grid; grid-template-columns: 1fr 260px; gap: 14px; min-height: 0; }
+    model-viewer { width: 100%; height: 100%; background: var(--card); border: 1px solid var(--border); border-radius: 18px; }
+    .ref { background: var(--card); border: 1px solid var(--border); border-radius: 18px; padding: 12px; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; }
+    .ref h3 { margin: 0; font-size: 13px; color: var(--muted); }
+    .ref img { width: 100%; border-radius: 12px; background: #fff; border: 1px solid var(--border); }
+    @media (max-width: 900px) {
+      body { grid-template-columns: 1fr; grid-template-rows: 220px 1fr; }
+      .stage { grid-template-columns: 1fr; }
+      .ref { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <aside>
+    <div class="top">
+      <h1>3D Pet Viewer (36 mẫu)</h1>
+      <div class="tabs">
+        <button id="tab-colored" class="active" type="button">Đã tô màu (models/)</button>
+        <button id="tab-raw" type="button">Chưa màu (models-raw/)</button>
+      </div>
+    </div>
+    <div id="list" class="list"></div>
+  </aside>
+  <main>
+    <div class="bar">
+      <h2 id="title">Chọn một Pet bên trái</h2>
+      <div class="hint">Kéo chuột để xoay 360° · Cuộn để phóng to/thu nhỏ</div>
+    </div>
+    <div class="stage">
+      <model-viewer id="viewer" camera-controls auto-rotate shadow-intensity="0.6" exposure="1.05" interaction-prompt="none"></model-viewer>
+      <div class="ref">
+        <h3>Ảnh tham khảo gốc (images/)</h3>
+        <img id="ref-img" alt="Reference" />
+        <h3 id="mv-label" style="display:none">Ảnh 4 mặt đã tô (multiview/)</h3>
+        <img id="mv-img" alt="4-view" style="display:none" />
+      </div>
+    </div>
+  </main>
+  <script type="module">
+    const SPECIES = [
+      'aqua-otter', 'ember-fox', 'jade-owl',
+      'sprout-slime', 'pebble-pup', 'cloud-chick',
+      'thunder-lynx', 'frost-stag', 'crimson-griffin',
+      'solar-dragon', 'celestial-phoenix', 'aether-qilin',
+    ]
+    const ALL = SPECIES.flatMap((s) => [1, 2, 3].map((st) => `${s}-stage-${st}`))
+    let mode = 'colored'
+    let coloredSet = new Set()
+    let activeName = null
+
+    async function init() {
+      try {
+        const res = await fetch('/pets/models/manifest.json')
+        const data = await res.json()
+        coloredSet = new Set((data.models || []).map((f) => f.replace(/\.glb$/, '')))
+      } catch {}
+      renderList()
+      select(ALL.find((n) => coloredSet.has(n)) || ALL[0])
+    }
+
+    function renderList() {
+      const listEl = document.getElementById('list')
+      listEl.innerHTML = ''
+      const items = mode === 'colored' ? ALL.filter((n) => coloredSet.has(n)) : ALL
+      for (const name of items) {
+        const btn = document.createElement('button')
+        btn.type = 'button'
+        btn.className = 'item' + (name === activeName ? ' active' : '')
+        btn.innerHTML = `<img src="/pets/images/${name}.jpg" loading="lazy" alt="" /><span>${name}</span>`
+        btn.onclick = () => select(name)
+        listEl.appendChild(btn)
+      }
+    }
+
+    function select(name) {
+      activeName = name
+      const folder = mode === 'colored' ? 'models' : 'models-raw'
+      document.getElementById('title').textContent = `${name}.glb (${folder}/)`
+      document.getElementById('viewer').setAttribute('src', `/pets/${folder}/${name}.glb`)
+      document.getElementById('ref-img').setAttribute('src', `/pets/images/${name}.jpg`)
+      const mvImg = document.getElementById('mv-img')
+      const mvLbl = document.getElementById('mv-label')
+      mvImg.style.display = 'none'
+      mvLbl.style.display = 'none'
+      mvImg.onload = () => { mvImg.style.display = 'block'; mvLbl.style.display = 'block' }
+      mvImg.onerror = () => { mvImg.style.display = 'none'; mvLbl.style.display = 'none' }
+      mvImg.src = `/pets/multiview/${name}.jpg`
+      renderList()
+    }
+
+    document.getElementById('tab-colored').onclick = () => {
+      mode = 'colored'
+      document.getElementById('tab-colored').classList.add('active')
+      document.getElementById('tab-raw').classList.remove('active')
+      renderList()
+      select(ALL.find((n) => coloredSet.has(n)) || ALL[0])
+    }
+    document.getElementById('tab-raw').onclick = () => {
+      mode = 'raw'
+      document.getElementById('tab-raw').classList.add('active')
+      document.getElementById('tab-colored').classList.remove('active')
+      renderList()
+      select(activeName || ALL[0])
+    }
+    init()
+  </script>
+</body>
+</html>

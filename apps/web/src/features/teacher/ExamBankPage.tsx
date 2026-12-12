@@ -1,6 +1,6 @@
 import { useAuth } from '@/app/AuthContext'
 import { useImportAuthoredExam } from '@/features/assignments/assignments.queries'
-import { Button } from '@/components/ui/Button'
+import { Button, buttonClasses } from '@/components/ui/Button'
 import { CornerNotice, flashError, flashNotice, type CornerNoticeState } from '@/components/ui/CornerNotice'
 import { FilePick } from '@/components/ui/FilePick'
 import { Modal } from '@/components/ui/Modal'
@@ -23,16 +23,16 @@ export function ExamBankPage() {
   return (
     <div className="space-y-6">
       <div>
-        <p className="text-xs tracking-[0.18em] text-gold-deep uppercase">Kho đề & ngân hàng câu hỏi</p>
+        <p className="text-[13px] font-semibold tracking-[0.06em] text-gold-deep uppercase">Kho đề & ngân hàng câu hỏi</p>
         <h1 className="serif mt-2 text-3xl sm:text-4xl">Ngân hàng đề — mỗi part là một nhóm giao bài</h1>
-        <p className="mt-2 text-sm text-ink/60">Import đề Listening và đề Reading riêng. Đề Listening có thể gắn file nghe sau khi vào ngân hàng.</p>
+        <p className="mt-2 text-sm text-ink-soft">Import đề Listening và đề Reading riêng. Đề Listening có thể gắn file nghe sau khi vào ngân hàng.</p>
       </div>
       <ExamBundlePanel />
       <div className="flex flex-wrap gap-2">
-        <button type="button" className={tabClass(skill === 'LISTENING')} onClick={() => setSkill('LISTENING')}>
+        <button type="button" aria-pressed={skill === 'LISTENING'} className={tabClass(skill === 'LISTENING')} onClick={() => setSkill('LISTENING')}>
           Import đề Listening
         </button>
-        <button type="button" className={tabClass(skill === 'READING')} onClick={() => setSkill('READING')}>
+        <button type="button" aria-pressed={skill === 'READING'} className={tabClass(skill === 'READING')} onClick={() => setSkill('READING')}>
           Import đề Reading
         </button>
       </div>
@@ -44,8 +44,8 @@ export function ExamBankPage() {
 
 function tabClass(active: boolean) {
   return active
-    ? 'rounded-full bg-button px-4 py-2 text-sm font-semibold text-button-ink'
-    : 'rounded-full bg-white px-4 py-2 text-sm font-semibold text-ink/70 ring-1 ring-ink/10'
+    ? 'min-h-10 rounded-full bg-button px-4 py-2 text-sm font-semibold text-button-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50'
+    : 'min-h-10 rounded-full bg-cream px-4 py-2 text-sm font-semibold text-ink-soft ring-1 ring-ink/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50'
 }
 
 function newExamCode() {
@@ -82,8 +82,6 @@ function AuthoredImport({ skill }: { skill: Skill }) {
   function reportError(message: string) {
     setNotice(flashError(message))
   }
-  const sampleHref = skill === 'LISTENING' ? '/mau-import-listening.json' : '/mau-import-reading.json'
-  const sampleName = skill === 'LISTENING' ? 'mau-de-listening.json' : 'mau-de-reading.json'
   const busy = importExam.isPending || uploadAudio.isPending || importScan.isPending || previewScan.isPending
 
   function addRow() {
@@ -285,16 +283,18 @@ function AuthoredImport({ skill }: { skill: Skill }) {
       <Card className="border-dashed border-gold/30 p-6">
         <FileUp className="size-8 text-gold-deep" />
         <h2 className="serif mt-2 text-2xl">{skill === 'LISTENING' ? 'Import JSON đề Listening' : 'Import JSON đề Reading'}</h2>
-        <p className="mt-2 text-sm text-ink/60">
+        <p className="mt-2 text-sm text-ink-soft">
           {skill === 'LISTENING'
             ? 'File gồm Part 1–4. JSON có khung cắt thì chọn thêm PDF, xem ảnh và sửa câu trước khi lưu. File nghe chọn riêng bên dưới.'
             : 'File gồm Part 5–7. Mỗi đề chỉ thuộc một kỹ năng. Chọn file để xem lại câu hỏi, đáp án và lời giải trước khi lưu.'}
         </p>
-        <a className="mt-2 inline-block text-sm font-semibold text-gold-deep underline" href={sampleHref} download={sampleName}>
-          {skill === 'LISTENING' ? 'Tải file mẫu Listening' : 'Tải file mẫu Reading'}
-        </a>
+        {skill === 'READING' ? (
+          <a className="mt-2 inline-block text-sm font-semibold text-gold-deep underline" href="/mau-import-reading.json" download="mau-de-reading.json">
+            Tải file mẫu Reading
+          </a>
+        ) : null}
         {skill === 'LISTENING' && user?.role === 'ADMIN' ? (
-          <a className="mt-1 block text-sm font-semibold text-gold-deep underline" href="/ybm-lc-gemini-chat.json" download="ybm-lc-gemini-chat.json">
+          <a className="mt-2 block text-sm font-semibold text-gold-deep underline" href="/ybm-lc-gemini-chat.json" download="ybm-lc-gemini-chat.json">
             Tải hướng dẫn Gemini cho đề Listening PDF
           </a>
         ) : null}
@@ -334,14 +334,14 @@ function AuthoredImport({ skill }: { skill: Skill }) {
           Tên đề
         </label>
         <Input id="au-title" className="mt-1" value={title} onChange={(e) => setTitle(e.target.value)} placeholder={skill === 'LISTENING' ? 'VD: Part 2 — hỏi đáp' : 'VD: Part 5 — mệnh đề quan hệ'} />
-        <div className="mt-3 grid grid-cols-2 gap-3">
+        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label className="block text-sm font-medium" htmlFor="au-part">
               Part
             </label>
             <select
               id="au-part"
-              className="mt-1 h-10 w-full rounded-xl border border-ink/12 bg-white px-3 text-sm"
+              className="mt-1 h-10 w-full rounded-xl border border-ink/12 bg-cream px-3 text-sm"
               value={partCode}
               onChange={(e) => setPartCode(e.target.value)}
             >
@@ -362,7 +362,7 @@ function AuthoredImport({ skill }: { skill: Skill }) {
         <div className="mt-4 max-h-72 space-y-3 overflow-y-auto">
           {rows.map((r, i) => (
             <div key={i} className="rounded-xl bg-paper p-3">
-              <p className="text-xs text-ink/45">Câu {i + 1}</p>
+              <p className="text-xs text-ink-soft">Câu {i + 1}</p>
               <Input className="mt-1" placeholder="Đề bài" value={r.prompt} onChange={(e) => setRows((all) => all.map((x, j) => (j === i ? { ...x, prompt: e.target.value } : x)))} />
               <div className="mt-2 grid grid-cols-2 gap-2">
                 {(['a', 'b', 'c', 'd'] as const).map((k) => (
@@ -375,7 +375,8 @@ function AuthoredImport({ skill }: { skill: Skill }) {
                 ))}
               </div>
               <textarea
-                className="mt-2 w-full rounded-xl border border-ink/10 bg-white px-3 py-2 text-sm"
+                aria-label="Lời giải thích"
+                className="mt-2 w-full rounded-xl border border-ink/10 bg-cream px-3 py-2 text-sm outline-none focus:border-button focus:ring-2 focus:ring-button/30"
                 rows={2}
                 placeholder="Lời giải thích"
                 value={r.explanation}
@@ -384,7 +385,7 @@ function AuthoredImport({ skill }: { skill: Skill }) {
               <label className="mt-2 flex items-center gap-2 text-xs">
                 Đáp án đúng
                 <select
-                  className="h-8 rounded-lg border border-ink/12 bg-white px-2"
+                  className="h-10 rounded-lg border border-ink/12 bg-cream px-2 outline-none focus:border-button focus:ring-2 focus:ring-button/30"
                   value={r.correct}
                   onChange={(e) => setRows((all) => all.map((x, j) => (j === i ? { ...x, correct: e.target.value } : x)))}
                 >
@@ -411,7 +412,7 @@ function AuthoredImport({ skill }: { skill: Skill }) {
       {skill === 'LISTENING' ? (
         <Card className="p-6 lg:col-span-2">
           <h2 className="serif text-2xl">File nghe cho lần import này</h2>
-          <p className="mt-2 text-sm text-ink/60">
+          <p className="mt-2 text-sm text-ink-soft">
             Chọn mp3, m4a hoặc wav trước khi import. File gắn cho cả phần nghe, và phát khi bài làm gồm mọi part Listening của đề. Muốn giao từng part, hãy gắn file theo part trên thẻ đề bên dưới.
           </p>
           <div className="mt-4">
@@ -445,6 +446,7 @@ function ExamList() {
   const publish = usePublishExam()
   const archive = useArchiveExam()
   const remove = useDeleteExam()
+  const [actingId, setActingId] = useState<string | null>(null)
   const [pendingDelete, setPendingDelete] = useState<ExamSummaryDto | null>(null)
   const [notice, setNotice] = useState<CornerNoticeState | null>(null)
   const error = publish.error ?? archive.error
@@ -456,7 +458,7 @@ function ExamList() {
     <section>
       <h2 className="serif text-2xl">Kho đề ({exams.data?.length ?? 0})</h2>
       {error ? (
-        <div className="mt-3 rounded-xl bg-[#f8dcd8] p-3 text-sm text-coral" role="alert">
+        <div className="mt-3 rounded-xl border border-danger/25 bg-danger-soft p-3 text-sm text-danger" role="alert">
           <p>{error instanceof ApiError && error.code === ERROR_CODES.EXAM_NOT_READY ? 'Đề chưa sẵn sàng để xuất bản.' : 'Thao tác thất bại.'}</p>
           {problems.length > 0 ? (
             <ul className="mt-1 list-disc pl-5">
@@ -467,7 +469,17 @@ function ExamList() {
           ) : null}
         </div>
       ) : null}
-      {exams.isPending ? <p className="mt-3 text-sm text-ink/55">Đang tải…</p> : null}
+      {exams.isPending ? (
+        <div className="mt-3 grid gap-3 animate-pulse" aria-busy="true" aria-label="Đang tải kho đề">
+          <div className="h-32 rounded-2xl bg-paper-2" />
+          <div className="h-32 rounded-2xl bg-paper-2" />
+        </div>
+      ) : null}
+      {!exams.isPending && (exams.data?.length ?? 0) === 0 ? (
+        <Card className="mt-3 p-6 text-center text-sm text-ink-soft">
+          Chưa có đề nào trong ngân hàng. Hãy import hoặc soạn nhanh ở phía trên.
+        </Card>
+      ) : null}
       <div className="mt-3 grid gap-3">
         {exams.data?.map((exam) => (
           <Card key={exam.id} className="p-5">
@@ -478,12 +490,12 @@ function ExamList() {
                   {exam.parts.some((p) => p.skill === 'LISTENING') && exam.hasAudio ? <Badge tone="teal">Có file nghe</Badge> : null}
                 </div>
                 <h3 className="mt-2 font-semibold">{exam.title}</h3>
-                <p className="text-sm text-ink/55">
+                <p className="text-sm text-ink-soft">
                   {exam.code} • {Math.round(exam.durationSeconds / 60)} phút • {exam.totalQuestions} câu
                 </p>
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   {exam.parts.map((p) => (
-                    <span key={p.code} className="rounded-full bg-paper-2 px-2.5 py-1 text-[11px] font-semibold text-ink/70">
+                    <span key={p.code} className="rounded-full bg-paper-2 px-2.5 py-1 text-[13px] font-semibold text-ink-soft">
                       {partName(p.code).split(' — ')[0]} · {p.questionCount} câu
                     </span>
                   ))}
@@ -491,18 +503,31 @@ function ExamList() {
               </div>
               <div className="flex flex-wrap gap-2">
                 {exam.status === 'PUBLISHED' ? (
-                  <Link to={`/admin/assignments?examId=${exam.id}`}>
-                    <Button>Giao bài từ part</Button>
+                  <Link to={`/admin/assignments?examId=${exam.id}`} className={buttonClasses('gold')}>
+                    Giao bài từ part
                   </Link>
                 ) : null}
                 {exam.status === 'DRAFT' || exam.status === 'PENDING_REVIEW' || exam.status === 'REJECTED' || exam.status === 'ARCHIVED' ? (
-                  <Button disabled={publish.isPending} onClick={() => publish.mutate(exam.id)}>
-                    Xuất bản
+                  <Button
+                    disabled={publish.isPending}
+                    onClick={() => {
+                      setActingId(exam.id)
+                      void publish.mutateAsync(exam.id).finally(() => setActingId(null))
+                    }}
+                  >
+                    {actingId === exam.id && publish.isPending ? 'Đang xuất bản…' : 'Xuất bản'}
                   </Button>
                 ) : null}
                 {exam.status === 'PUBLISHED' ? (
-                  <Button variant="paper" disabled={archive.isPending} onClick={() => archive.mutate(exam.id)}>
-                    Lưu trữ
+                  <Button
+                    variant="paper"
+                    disabled={archive.isPending}
+                    onClick={() => {
+                      setActingId(exam.id)
+                      void archive.mutateAsync(exam.id).finally(() => setActingId(null))
+                    }}
+                  >
+                    {actingId === exam.id && archive.isPending ? 'Đang lưu trữ…' : 'Lưu trữ'}
                   </Button>
                 ) : null}
                 <Button variant="danger" disabled={remove.isPending} onClick={() => setPendingDelete(exam)}>
@@ -517,7 +542,7 @@ function ExamList() {
       <CornerNotice notice={notice} />
       {pendingDelete ? (
         <Modal title="Xóa hẳn đề này?" onClose={() => (remove.isPending ? undefined : setPendingDelete(null))}>
-          <p className="text-sm text-ink/70">
+          <p className="text-sm text-ink-soft">
             Đề <span className="font-semibold">{pendingDelete.title}</span> sẽ biến khỏi hệ thống, cùng bài đã giao từ đề này và kết quả làm bài của học sinh. Không khôi phục được.
           </p>
           <div className="mt-5 flex justify-end gap-2">
@@ -573,12 +598,12 @@ function ListeningAudioControl({ exam }: { exam: ExamSummaryDto }) {
 
   return (
     <div className="mt-4 border-t border-ink/8 pt-3">
-      <p className="text-xs text-ink/55">
+      <p className="text-xs text-ink-soft">
         Gắn file cho cả phần nghe khi bài làm gồm mọi part Listening. Gắn theo từng part khi giao bài một part.
       </p>
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <select
-          className="h-10 rounded-xl border border-ink/12 bg-white px-3 text-sm"
+          className="h-10 rounded-xl border border-ink/12 bg-cream px-3 text-sm outline-none focus:border-button focus:ring-2 focus:ring-button/30"
           value={partCode}
           aria-label="Chỗ gắn file nghe"
           onChange={(e) => setPartCode(e.target.value)}

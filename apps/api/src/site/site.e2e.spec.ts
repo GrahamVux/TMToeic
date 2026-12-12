@@ -62,7 +62,7 @@ describe('Site settings (e2e on PGlite)', () => {
       backgroundMode: 'sky',
     })
     expect(res.body.logoUrl).toMatch(/^data:image\/png;base64,/)
-    expect(res.body.theme.button).toBe('#1f7a8c')
+    expect(res.body.theme.button).toBe(DEFAULT_SITE_SETTINGS.theme.button)
 
     const colored = await put(admin, '/site-settings', {
       theme: { primary: '#0f766e', primarySoft: '#99f6e4', paper: '#f0fdfa', button: '#123456' },
@@ -77,6 +77,13 @@ describe('Site settings (e2e on PGlite)', () => {
     expect((await put(admin, '/site-settings', { theme: { primary: 'teal', primarySoft: '#99f6e4', paper: '#f0fdfa' } })).status).toBe(400)
     expect((await put(admin, '/site-settings', { theme: { primary: '#0f766e', primarySoft: '#99f6e4', paper: '#f0fdfa', button: 'blue' } })).status).toBe(400)
     expect((await put(admin, '/site-settings', { backgroundMode: 'sunset' })).status).toBe(400)
-    expect((await put(admin, '/site-settings', { backgroundMode: 'fixed' })).status).toBe(200)
+    expect((await put(admin, '/site-settings', { backgroundMode: 'gradient', themePreset: 'halloween' })).status).toBe(200)
+    expect((await client(app).get('/site-settings')).body).toMatchObject({ backgroundMode: 'gradient', themePreset: 'halloween' })
+    expect((await put(admin, '/site-settings', { backgroundMode: 'gradient', themePreset: 'teachers_day' })).status).toBe(400)
+    expect((await put(admin, '/site-settings', { backgroundMode: 'gradient', themePreset: 'classic', studentAllowedThemes: ['classic', 'spring'] })).status).toBe(200)
+    expect((await client(app).get('/site-settings')).body.studentAllowedThemes).toEqual(['classic', 'spring'])
+    expect((await put(admin, '/site-settings', { studentAllowedThemes: [] })).status).toBe(200)
+    expect((await client(app).get('/site-settings')).body.studentAllowedThemes).toEqual([])
+    expect((await put(admin, '/site-settings', { backgroundMode: 'fixed', themePreset: 'classic', studentAllowedThemes: [...DEFAULT_SITE_SETTINGS.studentAllowedThemes] })).status).toBe(200)
   })
 })

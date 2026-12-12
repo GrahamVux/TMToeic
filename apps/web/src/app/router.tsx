@@ -19,26 +19,45 @@ import { StaffProfilePage } from '@/features/settings/AvatarSettings'
 import { FlashcardPage } from '@/features/study/FlashcardPage'
 import { GrammarLessonPage } from '@/features/study/GrammarLessonPage'
 import { StudyPage } from '@/features/study/StudyPage'
+import { VocabGamesPage } from '@/features/study/VocabGamesPage'
 import { AdminStudyPage } from '@/features/teacher/AdminStudyPage'
 import { ExamBankPage } from '@/features/teacher/ExamBankPage'
 import { ReportsPage } from '@/features/teacher/ReportsPage'
 import { StudentDetailPage } from '@/features/teacher/StudentDetailPage'
 import { BugReportsPage } from '@/features/bugs/BugReportsPage'
 import { StaffHonorPage } from '@/features/honor/StaffHonorPage'
+import { StudentHonorPage } from '@/features/honor/StudentHonorPage'
+import { PetsPage } from '@/features/pets/PetsPage'
 import { SiteSettingsPage } from '@/features/teacher/SiteSettingsPage'
 import { TeacherAssignmentsPage } from '@/features/teacher/TeacherAssignmentsPage'
 import { TeacherDashboardPage } from '@/features/teacher/TeacherDashboardPage'
 import { NotebookPage } from '@/features/vocabulary/NotebookPage'
-import { SiteSettingsProvider } from '@/features/site/SiteSettingsProvider'
+import { SiteSettingsProvider, useStudyBackdrop, useThemeGate } from '@/features/site/SiteSettingsProvider'
+import { resolveThemeSurface } from '@/features/site/theme-surface'
 import { LoadingScreen } from '@/components/ui/LoadingScreen'
 import { ApiError } from '@/lib/api'
 import { avatarListKeys } from '@/lib/account-avatars'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { homePathForRole } from '@toeic/shared'
+import { useLayoutEffect } from 'react'
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 
 function FullPageSpinner() {
   return <LoadingScreen />
+}
+
+/** Switches surface: `splash` (loading), `login` (login gate with effects), `plain` (exam rooms, or study pages when theme backdrop is toggled off), or `shell` (backdrop in margins). */
+function ThemeSurfaceSync() {
+  const setSurface = useThemeGate()
+  const { studyBackdrop } = useStudyBackdrop()
+  const { status, user } = useAuth()
+  const { pathname } = useLocation()
+  const surface = resolveThemeSurface({ status, hasUser: Boolean(user), pathname, studyBackdrop })
+  useLayoutEffect(() => {
+    setSurface(surface)
+    document.documentElement.classList.toggle('exam-plain', surface === 'plain')
+  }, [surface, setSurface])
+  return null
 }
 
 /**
@@ -91,11 +110,14 @@ function AppRoutes() {
         <Route path="/study" element={<StudyPage />} />
         <Route path="/study/notebook" element={<NotebookPage />} />
         <Route path="/study/flashcards" element={<FlashcardPage />} />
+        <Route path="/study/games" element={<VocabGamesPage />} />
         <Route path="/grammar/:topicId" element={<GrammarLessonPage />} />
         <Route path="/practice" element={<PracticePage />} />
         <Route path="/practice/listening" element={<ListeningDrillsPage />} />
         <Route path="/practice/reading" element={<ReadingDrillsPage />} />
         <Route path="/assignments" element={<AssignmentsPage />} />
+        <Route path="/honor" element={<StudentHonorPage />} />
+        <Route path="/pets" element={<PetsPage />} />
         <Route path="/progress" element={<ProgressPage />} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="/attempts/:attemptId/play" element={<ExamPlayerPage />} />
@@ -120,6 +142,7 @@ function AppRoutes() {
         </Route>
         <Route element={<StaffGrant need="admin" />}>
           <Route path="/admin/view-as" element={<ViewAsPage />} />
+          <Route path="/admin/pets" element={<PetsPage />} />
           <Route path="/admin/study" element={<AdminStudyPage />} />
           <Route path="/admin/bugs" element={<BugReportsPage />} />
           <Route path="/admin/settings" element={<SiteSettingsPage />} />
@@ -148,15 +171,16 @@ for (const queryKey of avatarListKeys) {
 export function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <SiteSettingsProvider>
-        <AuthProvider>
+      <AuthProvider>
+        <SiteSettingsProvider>
           <BrowserRouter>
             <RouteErrorBoundary>
+              <ThemeSurfaceSync />
               <AppRoutes />
             </RouteErrorBoundary>
           </BrowserRouter>
-        </AuthProvider>
-      </SiteSettingsProvider>
+        </SiteSettingsProvider>
+      </AuthProvider>
     </QueryClientProvider>
   )
 }

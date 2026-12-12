@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { ROLES, USER_STATUSES, type Role, type UserStatus } from './domain'
 import type { GoalDto } from './progress'
+import type { ThemePresetId } from './site'
 
 /** Machine-readable error codes returned by the API (`{ error: { code, message } }`). */
 export const ERROR_CODES = {
@@ -46,6 +47,7 @@ export const PASSWORD_MIN_LENGTH = 10
 export const AVATAR_MAX_BYTES = 4 * 1024 * 1024
 export const AVATAR_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const
 export type AccountAvatarDto = Pick<UserDto, 'id' | 'avatarUrl'>
+export type AccountFrameDto = Pick<UserDto, 'id' | 'avatarFrame'>
 
 /** Password given to every account created by an admin or teacher. The user must change it at first login. */
 export const DEFAULT_NEW_ACCOUNT_PASSWORD = '123456'
@@ -140,15 +142,38 @@ export const updateTeacherPermissionsSchema = z.object({
 })
 export type UpdateTeacherPermissionsInput = z.infer<typeof updateTeacherPermissionsSchema>
 
+export const USER_SORT_FIELDS = ['createdAt', 'fullName', 'studentCode', 'targetScore', 'status'] as const
+export type UserSortField = (typeof USER_SORT_FIELDS)[number]
+export const SORT_DIRS = ['asc', 'desc'] as const
+export type SortDir = (typeof SORT_DIRS)[number]
+
 export const listUsersQuerySchema = z.object({
   role: z.enum(ROLES).optional(),
   status: z.enum(USER_STATUSES).optional(),
+  pendingFirstLogin: z.enum(['true', 'false']).optional(),
   q: z.string().trim().max(64).optional(),
   classId: z.string().uuid().optional(),
+  sortBy: z.enum(USER_SORT_FIELDS).optional(),
+  sortDir: z.enum(SORT_DIRS).optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
 })
 export type ListUsersQuery = z.infer<typeof listUsersQuerySchema>
+
+export const exportStudentsQuerySchema = listUsersQuerySchema.omit({ page: true, pageSize: true })
+export type ExportStudentsQuery = z.infer<typeof exportStudentsQuerySchema>
+
+export const bulkUserStatusSchema = z.object({
+  userIds: z.array(z.string().uuid()).min(1).max(100),
+  status: z.enum(USER_STATUSES),
+})
+export type BulkUserStatusInput = z.infer<typeof bulkUserStatusSchema>
+
+export const bulkAssignClassSchema = z.object({
+  userIds: z.array(z.string().uuid()).min(1).max(100),
+  classId: z.string().uuid(),
+})
+export type BulkAssignClassInput = z.infer<typeof bulkAssignClassSchema>
 
 /** Public user shape returned by the API — never contains password hash. */
 export type UserDto = {
@@ -161,6 +186,9 @@ export type UserDto = {
   role: Role
   status: UserStatus
   avatarUrl: string | null
+  avatarFrame: string
+  themePreset: ThemePresetId | null
+  rewardPoints: number
   targetScore: number | null
   /** 2-skill or 4-skill band the student chose; null when no goal is set. */
   goal: GoalDto

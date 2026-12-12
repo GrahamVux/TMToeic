@@ -1,26 +1,47 @@
-import { Button } from '@/components/ui/Button'
+import { Button, buttonClasses } from '@/components/ui/Button'
+import { CornerNotice, flashError, flashNotice, type CornerNoticeState } from '@/components/ui/CornerNotice'
 import { Card } from '@/components/ui/Primitives'
 import { PageLoading } from '@/components/ui/LoadingScreen'
 import { QueryErrorRedirect } from '@/features/errors/ErrorPages'
 import { ApiError } from '@/lib/api'
-import type { FlashcardDto } from '@toeic/shared'
+import { NOTEBOOK_CARD_COLORS, type FlashcardDto, type NotebookCardColor } from '@toeic/shared'
+import { Bookmark, BookmarkCheck, Gamepad2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { useFlashcards, useReviewCard } from './study.queries'
+import { notebookSavedMessage, useFlashcards, useReviewCard, useSaveNotebookWord } from './study.queries'
+import { StudyBackdropToggle } from './StudyBackdropToggle'
 
 export function FlashcardPage() {
   const [params, setParams] = useSearchParams()
   const deck = params.get('deck') === 'notebook' ? 'notebook' : 'catalog'
   const setId = params.get('set') ?? ''
   const unitNumber = Number(params.get('unit'))
+  const topicParam = params.get('topic') ?? undefined
+  const colorRaw = params.get('color') ?? undefined
+  const colorParam = colorRaw && (NOTEBOOK_CARD_COLORS as readonly string[]).includes(colorRaw) ? (colorRaw as NotebookCardColor) : undefined
+
   const unit = deck === 'catalog' && setId && Number.isInteger(unitNumber) && unitNumber > 0 ? { setId, unit: unitNumber } : undefined
-  const scope = unit ? `${unit.setId}:${unit.unit}` : deck
-  const query = useFlashcards(deck, unit)
+  const notebookFilter =
+    deck === 'notebook'
+      ? {
+          ...(topicParam ? { topic: topicParam } : {}),
+          ...(Number.isInteger(unitNumber) && unitNumber > 0 ? { unit: unitNumber } : {}),
+          ...(colorParam ? { color: colorParam } : {}),
+        }
+      : undefined
+  const scope = unit
+    ? `${unit.setId}:${unit.unit}`
+    : `${deck}:${topicParam ?? ''}:${Number.isInteger(unitNumber) ? unitNumber : 0}:${colorParam ?? ''}`
+
+  const query = useFlashcards(deck, unit, notebookFilter)
   const review = useReviewCard()
+  const saveToNotebook = useSaveNotebookWord()
   const [cards, setCards] = useState<FlashcardDto[] | null>(null)
   const [loadedScope, setLoadedScope] = useState('')
   const [flipped, setFlipped] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [savedIds, setSavedIds] = useState<Record<string, boolean>>({})
+  const [notice, setNotice] = useState<CornerNoticeState | null>(null)
 
   if (loadedScope !== scope) {
     setLoadedScope(scope)
@@ -39,10 +60,12 @@ export function FlashcardPage() {
     setParams({ deck: next })
   }
 
-  if (query.isPending || cards === null) return <PageLoading message="Đang mở flashcard…" />
   if (query.error) return <QueryErrorRedirect error={query.error} />
+  if (query.isPending || cards === null) return <PageLoading message="Đang mở flashcard…" />
 
   const card = cards[0]
+  const isSaved = Boolean(card && (card.savedInNotebook || savedIds[card.id]))
+
   async function grade(result: 'AGAIN' | 'GOOD') {
     if (!card) return
     setError(null)
@@ -59,49 +82,116 @@ export function FlashcardPage() {
     }
   }
 
+  async function handleSaveCard() {
+    if (!card || card.kind !== 'CATALOG') return
+    try {
+      const res = await saveToNotebook.mutateAsync({ vocabEntryId: card.id })
+      setSavedIds((prev) => ({ ...prev, [card.id]: true }))
+      setNotice(flashNotice(notebookSavedMessage(res)))
+    } catch (err) {
+      setNotice(flashError(err instanceof ApiError ? err.message : 'Không lưu được vào sổ tay.'))
+    }
+  }
+
+  const gameHref = unit
+    ? `/study/games?source=catalog&set=${encodeURIComponent(unit.setId)}&unit=${unit.unit}`
+    : '/study/games?source=notebook'
+
   return (
     <div className="mx-auto max-w-xl space-y-6">
+      <CornerNotice notice={notice} />
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="text-xs tracking-[0.18em] text-gold-deep uppercase">Học tập / Flashcard</p>
+          <p className="text-xs font-semibold tracking-[0.06em] text-gold-deep uppercase">Học tập / Flashcard</p>
           <h1 className="serif mt-2 text-3xl">{query.data?.title || 'Ôn từ vựng'}</h1>
         </div>
-        <Link to={deck === 'notebook' ? '/study/notebook' : '/study'} className="text-sm font-semibold text-gold-deep underline underline-offset-4">
-          Quay lại
-        </Link>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <StudyBackdropToggle />
+          <Link to={gameHref} className="inline-flex items-center gap-1.5 text-sm font-semibold text-olive underline underline-offset-4">
+            <Gamepad2 className="size-4" /> Chơi game bộ này
+          </Link>
+          <Link to={deck === 'notebook' ? '/study/notebook' : '/study'} className="text-sm font-semibold text-gold-deep underline underline-offset-4">
+            Quay lại
+          </Link>
+        </div>
       </div>
+
       {unit ? null : (
         <div className="flex gap-2">
-          <button type="button" className={tab(deck === 'catalog')} onClick={() => switchDeck('catalog')}>
+          <button type="button" aria-pressed={deck === 'catalog'} className={tab(deck === 'catalog')} onClick={() => switchDeck('catalog')}>
             Kho từ
           </button>
-          <button type="button" className={tab(deck === 'notebook')} onClick={() => switchDeck('notebook')}>
+          <button type="button" aria-pressed={deck === 'notebook'} className={tab(deck === 'notebook')} onClick={() => switchDeck('notebook')}>
             Sổ tay
           </button>
         </div>
       )}
-      <p className="text-sm text-ink/55">
+
+      <p className="text-sm text-ink-soft">
         {query.data?.dueCount ?? 0} thẻ đến hạn • {query.data?.newCount ?? 0} từ mới • còn {cards.length} thẻ trong lượt này
       </p>
       {error ? <p className="text-sm text-coral">{error}</p> : null}
+
       {card ? (
         <>
-          <button type="button" className="block w-full text-left" onClick={() => setFlipped((value) => !value)}>
-            <Card className="flex min-h-64 flex-col items-center justify-center p-8 text-center">
-              {flipped ? (
-                <>
-                  <p className="text-xs font-semibold tracking-[0.16em] text-ink/45 uppercase">Nghĩa</p>
-                  <p className="serif mt-4 text-3xl leading-snug">{card.meaning}</p>
-                </>
-              ) : (
-                <>
-                  <p className="text-sm font-semibold tracking-wide text-gold-deep">{card.partOfSpeech}</p>
-                  <p className="serif mt-3 text-5xl">{card.word}</p>
-                  <p className="mt-6 text-sm text-ink/45">Nhấn để lật nghĩa</p>
-                </>
-              )}
-            </Card>
-          </button>
+          <div className="space-y-3">
+            <button
+              type="button"
+              aria-pressed={flipped}
+              className="block w-full rounded-2xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50 focus-visible:ring-offset-2 focus-visible:ring-offset-paper"
+              onClick={() => setFlipped((value) => !value)}
+            >
+              <Card className="flex min-h-68 flex-col items-center justify-center p-8 text-center">
+                {flipped ? (
+                  <>
+                    <p className="text-xs font-semibold tracking-[0.06em] text-ink-soft uppercase">
+                      Nghĩa • {card.partOfSpeech}
+                    </p>
+                    <p className="serif mt-3 w-full break-words text-3xl leading-snug text-ink">{card.meaning}</p>
+                    {card.example ? (
+                      <p className="mt-4 max-w-md rounded-xl bg-paper px-4 py-2.5 text-sm italic leading-relaxed text-ink-soft">
+                        “{card.example}”
+                      </p>
+                    ) : null}
+                  </>
+                ) : (
+                  <>
+                    <p className="text-sm font-semibold tracking-wide text-gold-deep">{card.partOfSpeech}</p>
+                    <p className="serif mt-3 w-full max-w-full break-words text-4xl sm:text-5xl">{card.word}</p>
+                    {card.topic || card.unit ? (
+                      <p className="mt-3 text-xs text-ink-soft">
+                        {card.topic ?? ''}{card.unit ? ` · Unit ${card.unit}` : ''}
+                      </p>
+                    ) : null}
+                    <p className="mt-6 text-sm text-ink-soft">Nhấn để lật nghĩa & câu mẫu</p>
+                  </>
+                )}
+              </Card>
+            </button>
+
+            {card.kind === 'CATALOG' ? (
+              <div className="flex justify-end">
+                <Button
+                  type="button"
+                  variant={isSaved ? 'paper' : 'ghost'}
+                  disabled={saveToNotebook.isPending || isSaved}
+                  onClick={() => void handleSaveCard()}
+                  className="text-xs"
+                >
+                  {isSaved ? (
+                    <>
+                      <BookmarkCheck className="size-4 text-olive" /> Đã lưu vào Sổ tay cá nhân
+                    </>
+                  ) : (
+                    <>
+                      <Bookmark className="size-4 text-gold-deep" /> Lưu từ này vào Sổ tay cá nhân
+                    </>
+                  )}
+                </Button>
+              </div>
+            ) : null}
+          </div>
+
           <div className="grid grid-cols-2 gap-3">
             <Button variant="paper" disabled={review.isPending} onClick={() => void grade('AGAIN')}>
               Chưa nhớ
@@ -114,15 +204,24 @@ export function FlashcardPage() {
       ) : (
         <Card className="p-8 text-center">
           <h2 className="serif text-2xl">Hết thẻ trong lượt này</h2>
-          <p className="mt-2 text-sm text-ink/60">{deck === 'notebook' ? 'Từ chưa có nghĩa không vào flashcard. Hãy điền trong sổ tay.' : 'Bạn có thể lấy thêm từ mới hoặc quay lại sau khi đến hạn ôn.'}</p>
-          <Button
-            className="mt-5"
-            onClick={() => {
-              void query.refetch().then((result) => setCards(result.data?.cards ?? []))
-            }}
-          >
-            Lấy thêm thẻ
-          </Button>
+          <p className="mt-2 text-sm text-ink-soft">
+            {deck === 'notebook'
+              ? 'Từ chưa có nghĩa hoặc không khớp bộ lọc sẽ không hiện. Hãy kiểm tra lại trong sổ tay.'
+              : 'Bạn có thể lấy thêm từ mới hoặc chơi Mini-game để ôn phản xạ.'}
+          </p>
+          <div className="mt-5 flex flex-wrap justify-center gap-3">
+            <Button
+              disabled={query.isFetching}
+              onClick={() => {
+                void query.refetch().then((result) => setCards(result.data?.cards ?? []))
+              }}
+            >
+              {query.isFetching ? 'Đang tải…' : 'Lấy thêm thẻ'}
+            </Button>
+            <Link to={gameHref} className={buttonClasses('paper')}>
+              <Gamepad2 className="size-4" /> Chơi game ôn từ
+            </Link>
+          </div>
         </Card>
       )}
     </div>
@@ -130,5 +229,7 @@ export function FlashcardPage() {
 }
 
 function tab(active: boolean) {
-  return active ? 'rounded-full bg-button px-4 py-2 text-sm font-semibold text-button-ink' : 'rounded-full bg-paper-2 px-4 py-2 text-sm font-semibold text-ink'
+  return active
+    ? 'rounded-full bg-button px-4 py-2 text-sm font-semibold text-button-ink transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50'
+    : 'rounded-full bg-paper-2 px-4 py-2 text-sm font-semibold text-ink transition hover:bg-button-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50'
 }

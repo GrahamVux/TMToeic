@@ -3,9 +3,10 @@ import { Button } from '@/components/ui/Button'
 import { AccountAvatar } from '@/components/ui/AccountAvatar'
 import { FilePick } from '@/components/ui/FilePick'
 import { Modal } from '@/components/ui/Modal'
-import { Input } from '@/components/ui/Primitives'
+import { Card, Input } from '@/components/ui/Primitives'
 import { ApiError, downloadApiFile } from '@/lib/api'
 import { DEFAULT_NEW_ACCOUNT_PASSWORD, type CredentialsIssuedDto, type TeacherPermissions, type UserDto } from '@toeic/shared'
+import { ChevronDown } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { useCreateStaff, useCreateStudent, useImportStudents, useResetPassword, useSetUserStatus, useTeachers, useUpdateTeacherPermissions } from './users.queries'
 
@@ -26,20 +27,20 @@ export function CredentialsDialog({ issued, title, onClose }: { issued: Credenti
 
   return (
     <Modal title={title} onClose={onClose} dismissible={false}>
-      <p className="text-sm text-ink/65">
+      <p className="text-sm text-ink-soft">
         Gửi thông tin này cho <span className="font-semibold">{issued.user.fullName}</span>. Lần đăng nhập đầu tiên phải đổi mật khẩu.
       </p>
       <dl className="mt-4 space-y-3 rounded-xl bg-paper p-4 text-sm">
         <div className="flex justify-between gap-3">
-          <dt className="text-ink/55">Mã đăng nhập</dt>
+          <dt className="text-ink-soft">Mã đăng nhập</dt>
           <dd className="font-mono font-semibold">{loginId}</dd>
         </div>
         <div className="flex justify-between gap-3">
-          <dt className="text-ink/55">Mật khẩu tạm</dt>
+          <dt className="text-ink-soft">Mật khẩu tạm</dt>
           <dd className="font-mono font-semibold select-all" data-testid="temp-password">{issued.temporaryPassword}</dd>
         </div>
       </dl>
-      <p className="mt-3 rounded-xl bg-[#f8e7c9] px-3 py-2 text-xs text-warn">
+      <p className="mt-3 rounded-xl border border-warn/25 bg-warn-soft px-3 py-2 text-xs text-warn">
         Mật khẩu này chỉ hiển thị một lần. Nếu đóng hộp thoại mà chưa ghi lại, bạn cần cấp lại mật khẩu mới.
       </p>
       <div className="mt-5 flex justify-end gap-3">
@@ -65,16 +66,16 @@ export function ImportStudentsDialog({
   const [error, setError] = useState<string | null>(null)
 
   return (
-    <Modal title={`Thêm học viên vào ${className}`} onClose={onClose}>
-      <p className="text-sm text-ink/65">
+    <Modal title={`Thêm học viên vào ${className}`} dismissible={!importStudents.isPending} onClose={() => !importStudents.isPending && onClose()}>
+      <p className="text-sm text-ink-soft">
         File gồm cột <span className="font-semibold">Họ tên</span> và <span className="font-semibold">Số điện thoại</span>. Học viên mới vào lớp {className}. Có thể tải file này nhiều lần.
       </p>
-      <p className="mt-2 text-sm text-ink/65">
+      <p className="mt-2 text-sm text-ink-soft">
         Mật khẩu mặc định của mọi tài khoản mới là <span className="font-mono font-semibold">{DEFAULT_NEW_ACCOUNT_PASSWORD}</span>. Lần đăng nhập đầu phải đổi mật khẩu.
       </p>
       <button
         type="button"
-        className="mt-3 text-sm font-semibold text-gold-deep underline underline-offset-4"
+        className="mt-3 rounded-lg px-1 text-sm font-semibold text-gold-deep underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50"
         onClick={() => {
           setError(null)
           void downloadApiFile('/users/students/template', 'mau-hoc-vien.xlsx').catch((err: unknown) => {
@@ -100,9 +101,9 @@ export function ImportStudentsDialog({
           }}
         />
       </div>
-      {error ? <p role="alert" className="mt-3 rounded-xl bg-[#f8dcd8] px-3 py-2 text-sm text-coral">{error}</p> : null}
+      {error ? <p role="alert" className="mt-3 rounded-xl border border-danger/25 bg-danger-soft px-3 py-2 text-sm text-danger">{error}</p> : null}
       <div className="mt-5 flex justify-end">
-        <Button type="button" variant="ghost" onClick={onClose}>Đóng</Button>
+        <Button type="button" variant="ghost" disabled={importStudents.isPending} onClick={onClose}>Đóng</Button>
       </div>
     </Modal>
   )
@@ -135,9 +136,9 @@ export function AddOneStudentDialog({
   }
 
   return (
-    <Modal title={`Thêm một học viên vào ${className}`} onClose={() => !create.isPending && onClose()}>
+    <Modal title={`Thêm một học viên vào ${className}`} dismissible={!create.isPending} onClose={() => !create.isPending && onClose()}>
       <form onSubmit={(event) => void submit(event)} className="space-y-3">
-        <p className="text-sm text-ink/65">
+        <p className="text-sm text-ink-soft">
           Mật khẩu mặc định là <span className="font-mono font-semibold">{DEFAULT_NEW_ACCOUNT_PASSWORD}</span>. Có thể thêm tiếp sau khi đóng hộp thoại.
         </p>
         <div>
@@ -148,9 +149,9 @@ export function AddOneStudentDialog({
           <label className="text-sm font-medium" htmlFor="student-phone">Số điện thoại</label>
           <Input id="student-phone" className="mt-1" value={phone} onChange={(e) => setPhone(e.target.value)} required minLength={6} />
         </div>
-        {error ? <p role="alert" className="rounded-xl bg-[#f8dcd8] px-3 py-2 text-sm text-coral">{error}</p> : null}
+        {error ? <p role="alert" className="rounded-xl border border-danger/25 bg-danger-soft px-3 py-2 text-sm text-danger">{error}</p> : null}
         <div className="flex justify-end gap-3 pt-2">
-          <Button type="button" variant="ghost" onClick={onClose}>Hủy</Button>
+          <Button type="button" variant="ghost" disabled={create.isPending} onClick={onClose}>Hủy</Button>
           <Button type="submit" disabled={create.isPending}>{create.isPending ? 'Đang tạo…' : 'Tạo tài khoản'}</Button>
         </div>
       </form>
@@ -209,11 +210,20 @@ const GRANT_FIELDS: Array<{ key: keyof TeacherPermissions; label: string }> = [
   { key: 'viewProgress', label: 'Xem tiến độ bài tập' },
 ]
 
-export function TeacherAccessPanel() {
-  const teachers = useTeachers()
+export function TeacherAccessPanel({
+  open: controlledOpen,
+  onOpenChange,
+}: {
+  open?: boolean
+  onOpenChange?: (next: boolean) => void
+} = {}) {
+  const [internalOpen, setInternalOpen] = useState(false)
+  const expanded = controlledOpen ?? internalOpen
+  const setExpanded = onOpenChange ?? setInternalOpen
+  const teachers = useTeachers(true)
   const create = useCreateStaff()
   const update = useUpdateTeacherPermissions()
-  const [open, setOpen] = useState(false)
+  const [createOpen, setCreateOpen] = useState(false)
   const [issued, setIssued] = useState<CredentialsIssuedDto | null>(null)
   const [form, setForm] = useState({ username: '', fullName: '', createStudents: false, manageAssignments: false, viewProgress: false })
   const [formError, setFormError] = useState<string | null>(null)
@@ -232,7 +242,7 @@ export function TeacherAccessPanel() {
           viewProgress: form.viewProgress,
         },
       })
-      setOpen(false)
+      setCreateOpen(false)
       setForm({ username: '', fullName: '', createStudents: false, manageAssignments: false, viewProgress: false })
       setIssued(res)
     } catch (err) {
@@ -240,48 +250,76 @@ export function TeacherAccessPanel() {
     }
   }
 
+  const teacherCount = teachers.data?.items.length ?? 0
+
   return (
-    <section id="tai-khoan-giao-vien" className="rounded-2xl border border-gold/35 bg-cream p-5">
+    <Card id="tai-khoan-giao-vien" className="scroll-mt-24 p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="serif text-2xl">Giáo viên</h2>
-          <p className="mt-1 text-sm text-ink/60">Tạo tài khoản và bật từng quyền. Mật khẩu mặc định là {DEFAULT_NEW_ACCOUNT_PASSWORD}.</p>
-        </div>
-        <Button onClick={() => setOpen(true)}>+ Thêm giáo viên</Button>
+        <button
+          type="button"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+          className="flex flex-1 cursor-pointer items-center gap-2.5 rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50"
+        >
+          <ChevronDown className={`size-5 shrink-0 text-ink-soft transition-transform duration-200 ${expanded ? 'rotate-180' : ''}`} />
+          <div>
+            <div className="flex items-center gap-2">
+              <h2 className="serif text-2xl">Giáo viên</h2>
+              <span className="rounded-full bg-paper-2 px-2.5 py-0.5 text-xs font-semibold text-ink-soft tabular-nums">
+                {teacherCount}
+              </span>
+            </div>
+            <p className="mt-0.5 text-xs text-ink-soft">Tạo tài khoản và bật từng quyền. Mật khẩu mặc định là {DEFAULT_NEW_ACCOUNT_PASSWORD}.</p>
+          </div>
+        </button>
+        <Button onClick={() => setCreateOpen(true)}>+ Thêm giáo viên</Button>
       </div>
-      {teachers.isPending ? <p className="mt-4 text-sm text-ink/55">Đang tải…</p> : null}
-      <ul className="mt-4 divide-y divide-gold/25">
-        {(teachers.data?.items ?? []).map((teacher) => (
-          <li key={teacher.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-            <div>
-              <p className="flex items-center gap-2 font-semibold">
-                <AccountAvatar name={teacher.fullName} url={teacher.avatarUrl} />{teacher.fullName}
-              </p>
-              <p className="text-xs text-ink/50">{teacher.username}</p>
+      {expanded ? (
+        <>
+          {teachers.isPending ? <p className="mt-4 text-sm text-ink-soft">Đang tải…</p> : null}
+          {teachers.isError ? (
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-danger/25 bg-danger-soft px-3 py-2.5 text-sm text-danger" role="alert">
+              <span>Không tải được danh sách giáo viên.</span>
+              <Button type="button" variant="paper" onClick={() => void teachers.refetch()}>Thử lại</Button>
             </div>
-            <div className="flex flex-wrap gap-3">
-              {GRANT_FIELDS.map((field) => (
-                <label key={field.key} className="flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={teacher.permissions[field.key]}
-                    disabled={update.isPending}
-                    onChange={(event) => {
-                      void update.mutate({
-                        id: teacher.id,
-                        permissions: { ...teacher.permissions, [field.key]: event.target.checked },
-                      })
-                    }}
-                  />
-                  {field.label}
-                </label>
-              ))}
-            </div>
-          </li>
-        ))}
-      </ul>
-      {open ? (
-        <Modal title="Thêm giáo viên" onClose={() => !create.isPending && setOpen(false)}>
+          ) : null}
+          {!teachers.isPending && !teachers.isError && teacherCount === 0 ? (
+            <p className="mt-4 rounded-xl bg-paper px-4 py-3 text-sm text-ink-soft">Chưa có tài khoản giáo viên nào.</p>
+          ) : null}
+          <ul className="mt-4 divide-y divide-gold/25">
+            {(teachers.data?.items ?? []).map((teacher) => (
+              <li key={teacher.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                <div>
+                  <p className="flex items-center gap-2 font-semibold">
+                    <AccountAvatar name={teacher.fullName} url={teacher.avatarUrl} frameId={teacher.avatarFrame} />{teacher.fullName}
+                  </p>
+                  <p className="text-xs text-ink-soft">{teacher.username}</p>
+                </div>
+                <div className="flex flex-wrap gap-3">
+                  {GRANT_FIELDS.map((field) => (
+                    <label key={field.key} className="flex items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={teacher.permissions[field.key]}
+                        disabled={update.isPending}
+                        onChange={(event) => {
+                          void update.mutate({
+                            id: teacher.id,
+                            permissions: { ...teacher.permissions, [field.key]: event.target.checked },
+                          })
+                        }}
+                      />
+                      {field.label}
+                    </label>
+                  ))}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+      {createOpen ? (
+        <Modal title="Thêm giáo viên" dismissible={!create.isPending} onClose={() => !create.isPending && setCreateOpen(false)}>
           <form onSubmit={(event) => void submit(event)} className="space-y-3">
             <div>
               <label className="text-sm font-medium" htmlFor="teacher-name">Họ và tên</label>
@@ -299,16 +337,16 @@ export function TeacherAccessPanel() {
                 </label>
               ))}
             </div>
-            {formError ? <p role="alert" className="rounded-xl bg-[#f8dcd8] px-3 py-2 text-sm text-coral">{formError}</p> : null}
+            {formError ? <p role="alert" className="rounded-xl border border-danger/25 bg-danger-soft px-3 py-2 text-sm text-danger">{formError}</p> : null}
             <div className="flex justify-end gap-3 pt-2">
-              <Button type="button" variant="ghost" onClick={() => setOpen(false)}>Hủy</Button>
+              <Button type="button" variant="ghost" disabled={create.isPending} onClick={() => setCreateOpen(false)}>Hủy</Button>
               <Button type="submit" disabled={create.isPending}>{create.isPending ? 'Đang tạo…' : 'Tạo tài khoản'}</Button>
             </div>
           </form>
         </Modal>
       ) : null}
       {issued ? <CredentialsDialog issued={issued} title="Đã tạo tài khoản giáo viên" onClose={() => setIssued(null)} /> : null}
-    </section>
+    </Card>
   )
 }
 
@@ -337,23 +375,23 @@ export function AccountActions({ user, compact = false }: { user: UserDto; compa
 
   return (
     <>
-      <div className="flex gap-2">
-        <Button variant="paper" className={compact ? 'px-3 py-1.5 text-xs' : ''} onClick={() => setConfirm('reset')}>Cấp lại MK</Button>
-        <Button variant={disabled ? 'teal' : 'ghost'} className={compact ? 'px-3 py-1.5 text-xs' : ''} onClick={() => setConfirm('status')}>
+      <div className="flex flex-nowrap gap-2">
+        <Button variant="paper" className={compact ? 'whitespace-nowrap px-3 py-1.5 text-xs' : ''} onClick={() => setConfirm('reset')}>Cấp lại MK</Button>
+        <Button variant={disabled ? 'teal' : 'ghost'} className={compact ? 'whitespace-nowrap px-3 py-1.5 text-xs' : ''} onClick={() => setConfirm('status')}>
           {disabled ? 'Mở khóa' : 'Khóa'}
         </Button>
       </div>
 
       {confirm && (
         <Modal title={confirm === 'reset' ? 'Cấp lại mật khẩu?' : disabled ? 'Mở khóa tài khoản?' : 'Khóa tài khoản?'} onClose={() => !busy && setConfirm(null)}>
-          <p className="text-sm text-ink/65">
+          <p className="text-sm text-ink-soft">
             {confirm === 'reset'
               ? `Mật khẩu hiện tại của ${user.fullName} sẽ bị vô hiệu, mọi thiết bị đang đăng nhập bị đăng xuất, và học viên phải đổi lại mật khẩu khi vào.`
               : disabled
                 ? `${user.fullName} sẽ có thể đăng nhập lại.`
                 : `${user.fullName} sẽ bị đăng xuất khỏi mọi thiết bị và không thể đăng nhập cho đến khi được mở khóa. Dữ liệu học tập được giữ nguyên.`}
           </p>
-          {error && <p role="alert" className="mt-3 rounded-xl bg-[#f8dcd8] px-3 py-2 text-sm text-coral">{error}</p>}
+          {error && <p role="alert" className="mt-3 rounded-xl border border-danger/25 bg-danger-soft px-3 py-2 text-sm text-danger">{error}</p>}
           <div className="mt-5 flex justify-end gap-3">
             <Button variant="ghost" disabled={busy} onClick={() => setConfirm(null)}>Hủy</Button>
             <Button variant={confirm === 'status' && !disabled ? 'danger' : 'gold'} disabled={busy} onClick={() => void run()}>

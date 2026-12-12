@@ -1,9 +1,16 @@
-import type { AccountAvatarDto, ChangePasswordInput, LoginInput, RecoverAdminPasswordInput, SessionDto, UserDto } from '@toeic/shared'
+import type { AccountAvatarDto, ChangePasswordInput, LoginInput, RecoverAdminPasswordInput, SessionDto, ThemePresetId, UserDto } from '@toeic/shared'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api, onSessionLost } from '@/lib/api'
 import { avatarListKeys } from '@/lib/account-avatars'
 import { getViewAsId, setViewAsId } from '@/lib/view-as'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+
+type AccountSync = {
+  avatarUrl: string | null
+  avatarFrame: string
+  rewardPoints: number
+  themePreset: ThemePresetId | null
+}
 
 type Status = 'loading' | 'authenticated' | 'anonymous'
 
@@ -21,6 +28,7 @@ type AuthState = {
   /** Replace the cached user after the server returned a fresh copy (e.g. goal changed). */
   updateUser: (user: UserDto) => void
   avatarChanged: (avatar: AccountAvatarDto) => void
+  frameChanged: (frameId: string) => void
   /** Admin only: show the app exactly as this teacher or student sees it, read-only. */
   startViewAs: (userId: string) => Promise<UserDto>
   /** Leave the preview and return to the admin's own screens. */
@@ -35,17 +43,47 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<Status>('loading')
   const queryClient = useQueryClient()
   const channel = useRef<BroadcastChannel | null>(null)
+  const userRef = useRef<UserDto | null>(null)
+  useEffect(() => {
+    userRef.current = user
+  }, [user])
   const avatar = useQuery({
     queryKey: ['account-avatar', user?.id],
     enabled: !!user,
-    initialData: user?.avatarUrl,
+    initialData: user
+      ? {
+          avatarUrl: user.avatarUrl,
+          avatarFrame: user.avatarFrame,
+          rewardPoints: user.rewardPoints,
+          themePreset: user.themePreset,
+        }
+      : undefined,
     refetchOnWindowFocus: 'always',
-    queryFn: async () => {
+    queryFn: async (): Promise<AccountSync | null> => {
       const session = await api<SessionDto>('/auth/me')
-      return session.user.id === user?.id ? session.user.avatarUrl : null
+      return session.user.id === user?.id
+        ? {
+            avatarUrl: session.user.avatarUrl,
+            avatarFrame: session.user.avatarFrame,
+            rewardPoints: session.user.rewardPoints,
+            themePreset: session.user.themePreset,
+          }
+        : null
     },
   })
-  const currentUser = useMemo(() => user && avatar.data !== undefined ? { ...user, avatarUrl: avatar.data } : user, [user, avatar.data])
+  const currentUser = useMemo(
+    () =>
+      user && avatar.data
+        ? {
+            ...user,
+            avatarUrl: avatar.data.avatarUrl,
+            avatarFrame: avatar.data.avatarFrame,
+            rewardPoints: avatar.data.rewardPoints,
+            themePreset: avatar.data.themePreset,
+          }
+        : user,
+    [user, avatar.data],
+  )
 
   const refreshAvatarLists = useCallback(() => {
     for (const key of avatarListKeys) {
@@ -70,10 +108,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const avatarChanged = useCallback(({ id, avatarUrl }: AccountAvatarDto) => {
     const queryKey = ['account-avatar', id]
     void queryClient.cancelQueries({ queryKey })
-    queryClient.setQueryData(queryKey, avatarUrl)
+    queryClient.setQueryData(queryKey, (old: AccountSync | undefined) => ({
+      avatarUrl,
+      avatarFrame: old?.avatarFrame ?? userRef.current?.avatarFrame ?? 'none',
+      rewardPoints: old?.rewardPoints ?? userRef.current?.rewardPoints ?? 0,
+      themePreset: old?.themePreset ?? userRef.current?.themePreset ?? null,
+    }))
     setUser((old) => old?.id === id ? { ...old, avatarUrl } : old)
     refreshAvatarLists()
     channel.current?.postMessage(id)
+  }, [queryClient, refreshAvatarLists])
+
+  const frameChanged = useCallback((avatarFrame: string) => {
+    setUser((old) => {
+      if (!old) return old
+      const queryKey = ['account-avatar', old.id]
+      void queryClient.cancelQueries({ queryKey })
+      queryClient.setQueryData(queryKey, (prev: AccountSync | undefined) => ({
+        avatarUrl: prev?.avatarUrl ?? old.avatarUrl,
+        avatarFrame,
+        rewardPoints: prev?.rewardPoints ?? old.rewardPoints,
+        themePreset: prev?.themePreset ?? old.themePreset ?? null,
+      }))
+      channel.current?.postMessage(old.id)
+      return { ...old, avatarFrame }
+    })
+    refreshAvatarLists()
   }, [queryClient, refreshAvatarLists])
 
   const apply = useCallback((s: SessionDto) => {
@@ -158,7 +218,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return s.user
   }, [])
 
-  const updateUser = useCallback((next: UserDto) => setUser(next), [])
+  const updateUser = useCallback(
+    (next: UserDto) => {
+      const queryKey = ['account-avatar', next.id]
+      void queryClient.cancelQueries({ queryKey })
+      queryClient.setQueryData(queryKey, {
+        avatarUrl: next.avatarUrl,
+        avatarFrame: next.avatarFrame,
+        rewardPoints: next.rewardPoints,
+        themePreset: next.themePreset,
+      })
+      setUser(next)
+    },
+    [queryClient],
+  )
 
   const startViewAs = useCallback(async (userId: string) => {
     // The start request is an admin request, so it must not carry the previous preview.
@@ -181,8 +254,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [queryClient])
 
   const value = useMemo<AuthState>(
-    () => ({ status, user: currentUser, viewing, login, recoverAdmin, logout, changePassword, updateUser, avatarChanged, startViewAs, stopViewAs }),
-    [status, currentUser, viewing, login, recoverAdmin, logout, changePassword, updateUser, avatarChanged, startViewAs, stopViewAs],
+    () => ({ status, user: currentUser, viewing, login, recoverAdmin, logout, changePassword, updateUser, avatarChanged, frameChanged, startViewAs, stopViewAs }),
+    [status, currentUser, viewing, login, recoverAdmin, logout, changePassword, updateUser, avatarChanged, frameChanged, startViewAs, stopViewAs],
   )
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

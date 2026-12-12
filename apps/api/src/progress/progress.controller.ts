@@ -1,9 +1,10 @@
 import { Body, Controller, Get, Patch, Put, Req } from '@nestjs/common'
-import { setDailyGoalsSchema, setGoalSchema, updateProfileSchema } from '@toeic/shared'
+import { setDailyGoalsSchema, setGoalSchema, setStudentThemeSchema, updateProfileSchema } from '@toeic/shared'
 import type { Request } from 'express'
 import { clientIp, CurrentUser, Roles, type AuthUser } from '../common/decorators'
 import { parse } from '../common/zod'
 import { DailyGoalsService } from './daily-goals.service'
+import { HonorRewardsService } from './honor-rewards.service'
 import { ProgressService } from './progress.service'
 
 /** Endpoints about the signed-in student themselves. */
@@ -13,11 +14,17 @@ export class ProgressController {
   constructor(
     private readonly progress: ProgressService,
     private readonly daily: DailyGoalsService,
+    private readonly honorRewards: HonorRewardsService,
   ) {}
 
   @Get('dashboard')
   dashboard(@CurrentUser() user: AuthUser) {
     return this.progress.studentDashboard(user.id)
+  }
+
+  @Get('honor')
+  honor(@CurrentUser() user: AuthUser) {
+    return this.honorRewards.honorBoard(user.id)
   }
 
   @Get('progress')
@@ -43,5 +50,10 @@ export class ProgressController {
   @Patch('profile')
   async updateProfile(@CurrentUser() user: AuthUser, @Body() body: unknown, @Req() req: Request) {
     return { user: await this.progress.updateProfile(user.id, parse(updateProfileSchema, body), clientIp(req)) }
+  }
+
+  @Patch('theme')
+  async setTheme(@CurrentUser() user: AuthUser, @Body() body: unknown, @Req() req: Request) {
+    return { user: await this.progress.setThemePreset(user.id, parse(setStudentThemeSchema, body), clientIp(req)) }
   }
 }

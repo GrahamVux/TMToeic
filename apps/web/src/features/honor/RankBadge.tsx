@@ -5,7 +5,7 @@ export function RankBadge({ rank, size = 36 }: { rank: HonorRankDto; size?: numb
   return (
     <span className="inline-flex items-center gap-2" title={rank.label}>
       <Shield color={rank.color} ink={rank.ink} size={size} mark={rank.tier === 'Thách Đấu' ? 'star' : rank.tier === 'Cao Thủ' ? 'flame' : 'gem'} />
-      <span className="text-sm font-semibold" style={{ color: rank.ink === '#FFFFFF' ? rank.color : rank.ink }}>
+      <span className="text-sm font-semibold text-ink">
         {rank.label}
       </span>
     </span>
@@ -14,11 +14,11 @@ export function RankBadge({ rank, size = 36 }: { rank: HonorRankDto; size?: numb
 
 export function PodiumMark({ place }: { place: number }) {
   const podium = HONOR_PODIUM.find((item) => item.place === place)
-  if (!podium) return <span className="w-8 text-center text-sm font-semibold text-ink/45">{place}</span>
+  if (!podium) return <span className="w-8 text-center text-sm font-semibold text-ink-soft">{place}</span>
   return (
     <span className="inline-flex items-center gap-2" title={`Hạng ${place} • ${podium.title}`}>
       <Shield color={podium.color} ink={podium.ink} size={42} mark={place === 1 ? 'star' : place === 2 ? 'flame' : 'gem'} />
-      <span className="text-xs font-bold tracking-wide" style={{ color: podium.ink === '#FFFFFF' ? podium.color : podium.ink }}>
+      <span className="text-xs font-bold tracking-wide text-ink">
         {podium.title}
       </span>
     </span>

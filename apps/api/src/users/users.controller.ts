@@ -1,5 +1,5 @@
 import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, Req, Res } from '@nestjs/common'
-import { createStaffSchema, createStudentSchema, listUsersQuerySchema, updateTeacherPermissionsSchema } from '@toeic/shared'
+import { bulkUserStatusSchema, createStaffSchema, createStudentSchema, exportStudentsQuerySchema, listUsersQuerySchema, updateTeacherPermissionsSchema } from '@toeic/shared'
 import { z } from 'zod'
 import type { Request, Response } from 'express'
 import { clientIp, CurrentUser, Roles, type AuthUser } from '../common/decorators'
@@ -32,6 +32,20 @@ export class UsersController {
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
     res.setHeader('Content-Disposition', 'attachment; filename="mau-hoc-vien.xlsx"')
     res.send(file)
+  }
+
+  @Get('students/export')
+  async exportStudents(@CurrentUser() user: AuthUser, @Query() query: unknown, @Req() req: Request, @Res() res: Response) {
+    const file = await this.users.exportStudents(this.actor(user, req), parse(exportStudentsQuerySchema, query))
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    res.setHeader('Content-Disposition', 'attachment; filename="danh-sach-hoc-vien.xlsx"')
+    res.send(file)
+  }
+
+  @Post('bulk/status')
+  @HttpCode(200)
+  bulkSetStatus(@CurrentUser() user: AuthUser, @Body() body: unknown, @Req() req: Request) {
+    return this.users.bulkSetStatus(this.actor(user, req), parse(bulkUserStatusSchema, body))
   }
 
   @Post('students/import')

@@ -1,4 +1,4 @@
-import { Button } from '@/components/ui/Button'
+import { buttonClasses } from '@/components/ui/Button'
 import { PageLoading } from '@/components/ui/LoadingScreen'
 import { Card } from '@/components/ui/Primitives'
 import { QueryErrorRedirect } from '@/features/errors/ErrorPages'
@@ -27,7 +27,7 @@ export function ReviewPage() {
 
   if (isPending) return <PageLoading message="Đang tải bài chữa…" />
   if (error instanceof ApiError && error.status === 409) {
-    if (staffView) return <p className="p-8 text-sm text-ink/60">Học viên chưa nộp bài này nên chưa xem được bài làm chi tiết.</p>
+    if (staffView) return <p className="p-8 text-sm text-ink-soft">Học viên chưa nộp bài này nên chưa xem được bài làm chi tiết.</p>
     return <Navigate to={`/attempts/${attemptId}/play`} replace />
   }
   if (error || !data) return <QueryErrorRedirect error={error} />
@@ -47,16 +47,16 @@ export function ReviewPage() {
 
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="text-xs text-ink/50">{staffView ? 'Bài làm chi tiết của học viên' : 'Bài làm chi tiết'}</p>
+          <p className="text-xs text-ink-soft">{staffView ? 'Bài làm chi tiết của học viên' : 'Bài làm chi tiết'}</p>
           <h1 className="serif mt-1 text-3xl">{data.result.attempt.examTitle}</h1>
-          <p className="mt-1 text-sm text-ink/60">
+          <p className="mt-1 text-sm text-ink-soft">
             Đúng {data.result.correctCount} • Sai {data.result.incorrectCount} • Chưa làm {data.result.unansweredCount}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <TextZoomBar scale={textZoom} onChange={setTextZoom} />
-          <Link to={resultTo}>
-            <Button variant="navy">Về kết quả</Button>
+          <Link to={resultTo} className={buttonClasses('navy')}>
+            Về kết quả
           </Link>
         </div>
       </header>
@@ -64,7 +64,7 @@ export function ReviewPage() {
       {staffView ? <FocusNote focus={data.result.focus} /> : null}
 
       {data.audio.length > 0 ? (
-        <div className="sticky top-2 z-10 grid gap-2">
+        <div className="grid gap-2 md:sticky md:top-20 md:z-10 md:max-h-[34vh] md:overflow-y-auto">
           {data.audio.map((t) => (
             <AudioPlayer key={t.id} attemptId={data.result.attempt.id} tracks={[t]} partCode={t.partCodes[0]} mode="REVIEW" />
           ))}
@@ -82,15 +82,19 @@ export function ReviewPage() {
           <button
             key={id}
             type="button"
+            aria-pressed={filter === id}
             onClick={() => setFilter(id)}
-            className={cn('rounded-full px-4 py-2 text-sm font-semibold', filter === id ? 'bg-button text-button-ink' : 'bg-paper-2')}
+            className={cn(
+              'min-h-10 rounded-full px-4 py-2 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50',
+              filter === id ? 'bg-button text-button-ink' : 'bg-paper-2 text-ink hover:bg-button-soft',
+            )}
           >
             {label}
           </button>
         ))}
       </div>
 
-      {visible.length === 0 ? <p className="text-sm text-ink/55">Không có câu nào trong mục này.</p> : (
+      {visible.length === 0 ? <p className="text-sm text-ink-soft">Không có câu nào trong mục này.</p> : (
         <ReviewQuestionCards questions={visible} groups={groups} staffView={staffView} textZoom={textZoom} />
       )}
     </div>

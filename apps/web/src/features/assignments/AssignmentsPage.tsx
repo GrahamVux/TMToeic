@@ -72,13 +72,15 @@ export function AssignmentsPage() {
     <div className="space-y-6">
       <header>
         <h1 className="serif text-3xl sm:text-4xl">Bài tập Thầy giao</h1>
-        <p className="mt-2 text-sm text-ink/60">Làm đúng part được giao, nộp trước hạn. Kết quả vào tiến độ lớp.</p>
+        <p className="mt-2 text-sm text-ink-soft">Làm đúng part được giao, nộp trước hạn. Kết quả vào tiến độ lớp.</p>
       </header>
       <div className="flex flex-wrap gap-2">
         {TABS.map((t) => (
           <button
             key={t.id}
-            className={`rounded-full px-4 py-2 text-sm font-semibold ${tab === t.id ? 'bg-button text-button-ink' : 'bg-paper-2'}`}
+            type="button"
+            aria-pressed={tab === t.id}
+            className={`min-h-11 rounded-full px-4 py-2 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50 focus-visible:ring-offset-2 focus-visible:ring-offset-paper ${tab === t.id ? 'bg-button text-button-ink' : 'bg-paper-2 text-ink hover:bg-button-soft'}`}
             onClick={() => setTab(t.id)}
           >
             {t.label}
@@ -87,12 +89,12 @@ export function AssignmentsPage() {
         ))}
       </div>
       {start.error ? (
-        <p className="rounded-xl bg-[#f8dcd8] p-3 text-sm text-coral" role="alert">
+        <p className="rounded-xl border border-danger/25 bg-danger-soft p-3 text-sm text-danger" role="alert">
           Không bắt đầu được bài tập. Kiểm tra hạn nộp hoặc liên hệ Thầy Minh.
         </p>
       ) : null}
       {items.length === 0 ? (
-        <Card className="p-6 text-sm text-ink/60">Chưa có bài tập trong mục này.</Card>
+        <Card className="p-6 text-sm text-ink-soft">Chưa có bài tập trong mục này.</Card>
       ) : (
         <div className="space-y-4">
           {items.map((a) => {
@@ -104,10 +106,10 @@ export function AssignmentsPage() {
               <Card key={a.id} className="p-6">
                 <Badge tone={tone(st)}>{label(st)}</Badge>
                 <h2 className="mt-3 text-xl font-semibold">{a.title}</h2>
-                <p className="mt-1 text-sm text-ink/55">
+                <p className="mt-1 text-sm text-ink-soft">
                   {a.examTitle} • {a.parts.map((p) => partName(p.code).split(' — ')[0]).join(', ')} • {total} câu • {Math.round(a.durationSeconds / 60)} phút
                 </p>
-                {a.description ? <p className="mt-2 text-sm leading-6 text-ink/65">{a.description}</p> : null}
+                {a.description ? <p className="mt-2 text-sm leading-6 text-ink-soft">{a.description}</p> : null}
                 <p className="mt-3 text-sm font-medium">{dueText(a.dueAt)}</p>
                 <ProgressBar className="mt-2" value={pct} />
                 <Button

@@ -1,3 +1,4 @@
+import { formatGoal, type UserDto } from '@toeic/shared'
 import ExcelJS from 'exceljs'
 
 export type StudentSheetRow = { fullName: string; phone: string }
@@ -46,6 +47,31 @@ export async function studentTemplate(): Promise<Buffer> {
   sheet.addRow(['Họ tên', 'Số điện thoại'])
   sheet.getColumn(1).width = 28
   sheet.getColumn(2).width = 18
+  const raw = await workbook.xlsx.writeBuffer()
+  return Buffer.from(raw)
+}
+
+export async function studentExportSheet(rows: UserDto[]): Promise<Buffer> {
+  const workbook = new ExcelJS.Workbook()
+  const sheet = workbook.addWorksheet('Hoc vien')
+  sheet.addRow(['Mã HV', 'Họ tên', 'Email', 'Số điện thoại', 'Lớp', 'Mục tiêu', 'Trạng thái'])
+  for (const u of rows) {
+    const statusLabel =
+      u.status === 'DISABLED' ? 'Đã khóa' : u.mustChangePassword ? 'Chờ đăng nhập lần đầu' : 'Hoạt động'
+    sheet.addRow([
+      u.studentCode ?? '',
+      u.fullName,
+      u.email ?? '',
+      u.phone ?? '',
+      u.className ?? 'Chưa xếp lớp',
+      formatGoal(u.goal) ?? '',
+      statusLabel,
+    ])
+  }
+  const widths = [14, 26, 28, 16, 22, 18, 22]
+  widths.forEach((w, idx) => {
+    sheet.getColumn(idx + 1).width = w
+  })
   const raw = await workbook.xlsx.writeBuffer()
   return Buffer.from(raw)
 }

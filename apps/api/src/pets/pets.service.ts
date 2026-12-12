@@ -1,0 +1,865 @@
+import { Inject, Injectable } from '@nestjs/common'
+import {
+  DUPLICATE_HATCH_REWARDS,
+  INCUBATOR_PROGRESS_WEIGHTS,
+  PET_EGGS,
+  PET_EVOLUTION_REQUIREMENTS,
+  PET_EVO_STONE_ID,
+  PET_INVENTORY_ITEM_IDS,
+  PET_MAX_LEVEL,
+  PET_QUESTS,
+  PET_SHOP_ITEMS,
+  PET_SKINS,
+  PET_SPECIES,
+  applyPetXp,
+  effectivePetDisplayStage,
+  effectivePetSkin,
+  getPetEggDef,
+  getPetFoodDef,
+  getPetItemLabel,
+  getPetSpeciesDef,
+  xpForNextLevel,
+  type AdminGrantPetItemInput,
+  type BuyPetShopInput,
+  type ClaimPetQuestInput,
+  type EquipPetInput,
+  type EquipPetSkinInput,
+  type EquipPetStageInput,
+  type EvolvePetInput,
+  type FeedPetInput,
+  type HatchIncubatorInput,
+  type HatchResultDto,
+  type IncubatorSlotDto,
+  type PetEggId,
+  type PetInventoryItemId,
+  type PetQuestDto,
+  type PetRarity,
+  type PetSkinId,
+  type PetSpeciesId,
+  type PetStage,
+  type PetStateDto,
+  type Role,
+  type StartIncubateInput,
+  type UserPetDto,
+} from '@toeic/shared'
+import { and, asc, eq, gte, sql } from 'drizzle-orm'
+import { AuditService } from '../audit/audit.service'
+import { AppException } from '../common/app-exception'
+import { DB, type Db } from '../db/database.module'
+import {
+  classMembers,
+  classTeachers,
+  rewardPointLedger,
+  userPetIncubators,
+  userPetInventory,
+  userPetQuestClaims,
+  userPetShopPurchases,
+  userPetSkins,
+  userPets,
+  users,
+} from '../db/schema'
+
+const TZ = 'Asia/Ho_Chi_Minh'
+const TZ_SQL = sql.raw(`'${TZ}'`)
+const dayFormat = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' })
+
+type Rows<T> = { rows: T[] }
+type DbTx = Parameters<Parameters<Db['transaction']>[0]>[0]
+
+function localDay(d: Date): string {
+  return dayFormat.format(d)
+}
+
+function weekStartDay(now: Date): string {
+  const today = localDay(now)
+  const dt = new Date(`${today}T00:00:00Z`)
+  const dow = dt.getUTCDay()
+  const diffToMon = dow === 0 ? 6 : dow - 1
+  dt.setUTCDate(dt.getUTCDate() - diffToMon)
+  return dt.toISOString().slice(0, 10)
+}
+
+function startOfLocalDay(day: string): Date {
+  return new Date(`${day}T00:00:00+07:00`)
+}
+
+function rollSpeciesFromEgg(eggId: PetEggId): PetSpeciesId {
+  const egg = getPetEggDef(eggId)!
+  const entries = (Object.entries(egg.dropWeights) as Array<[PetRarity, number]>).filter(([, w]) => w > 0)
+  const total = entries.reduce((sum, [, w]) => sum + w, 0)
+  let r = Math.random() * total
+  let chosenRarity: PetRarity = entries[0]![0]
+  for (const [rarity, weight] of entries) {
+    r -= weight
+    if (r <= 0) {
+      chosenRarity = rarity
+      break
+    }
+  }
+  const pool = PET_SPECIES.filter((s) => s.rarity === chosenRarity)
+  return pool[Math.floor(Math.random() * pool.length)]!.id
+}
+
+@Injectable()
+export class PetsService {
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    private readonly audit: AuditService,
+  ) {}
+
+  async getState(userId: string, now = new Date(), role?: Role): Promise<PetStateDto> {
+    if (role === 'ADMIN') {
+      await this.ensureAdminAllPets(userId, now)
+    }
+
+    const today = localDay(now)
+    const weekKey = weekStartDay(now)
+
+    const [userRows, invRows, petRows, incRows, skinRows, claimRows, shopRows, questMetrics] = await Promise.all([
+      this.db.select({ rewardPoints: users.rewardPoints }).from(users).where(eq(users.id, userId)).limit(1),
+      this.db.select().from(userPetInventory).where(eq(userPetInventory.userId, userId)),
+      this.db.select().from(userPets).where(eq(userPets.userId, userId)).orderBy(asc(userPets.hatchedAt)),
+      this.db.select().from(userPetIncubators).where(eq(userPetIncubators.userId, userId)).orderBy(asc(userPetIncubators.slotIndex)),
+      this.db.select().from(userPetSkins).where(eq(userPetSkins.userId, userId)),
+      this.db
+        .select()
+        .from(userPetQuestClaims)
+        .where(eq(userPetQuestClaims.userId, userId)),
+      this.db
+        .select()
+        .from(userPetShopPurchases)
+        .where(and(eq(userPetShopPurchases.userId, userId), eq(userPetShopPurchases.weekKey, weekKey))),
+      this.computeQuestMetrics(userId, today, weekKey),
+    ])
+
+    const rewardPoints = Number(userRows[0]?.rewardPoints ?? 0)
+    const inventory = Object.fromEntries(PET_INVENTORY_ITEM_IDS.map((id) => [id, 0])) as Record<PetInventoryItemId, number>
+    for (const row of invRows) {
+      if ((PET_INVENTORY_ITEM_IDS as readonly string[]).includes(row.itemId)) {
+        inventory[row.itemId as PetInventoryItemId] = Math.max(0, row.quantity)
+      }
+    }
+
+    const skinExpiryMap = new Map<string, Date | null>()
+    const unlockedSkins = skinRows
+      .filter((s) => !s.expiresAt || s.expiresAt.getTime() > now.getTime())
+      .map((s) => {
+        skinExpiryMap.set(s.skinId, s.expiresAt ?? null)
+        return {
+          skinId: s.skinId as PetSkinId,
+          unlockedAt: s.unlockedAt.toISOString(),
+          expiresAt: s.expiresAt ? s.expiresAt.toISOString() : null,
+        }
+      })
+
+    const pets: UserPetDto[] = petRows.map((p) => {
+      const hasSkin = skinExpiryMap.has(p.equippedSkinId)
+      const equippedSkinId = hasSkin ? effectivePetSkin(p.equippedSkinId, skinExpiryMap.get(p.equippedSkinId), now) : 'none'
+      return {
+        id: p.id,
+        speciesId: p.speciesId as PetSpeciesId,
+        nickname: p.nickname,
+        level: p.level,
+        xp: p.xp,
+        xpToNext: p.level >= PET_MAX_LEVEL ? null : xpForNextLevel(p.level),
+        stage: p.stage as PetStage,
+        displayStage: effectivePetDisplayStage(p.stage, p.displayStage),
+        isActive: p.isActive,
+        equippedSkinId,
+        hatchedAt: p.hatchedAt.toISOString(),
+      }
+    })
+
+    const activePet = pets.find((p) => p.isActive) ?? pets[0] ?? null
+
+    const incubators: IncubatorSlotDto[] = await Promise.all(
+      incRows.map(async (slot) => {
+        const studyPts = await this.computeStudyProgressSince(userId, slot.startedAt)
+        const progressPoints = Math.min(slot.requiredPoints, studyPts + slot.bonusPoints)
+        return {
+          id: slot.id,
+          slotIndex: slot.slotIndex,
+          eggId: slot.eggId as PetEggId,
+          requiredPoints: slot.requiredPoints,
+          progressPoints,
+          readyToHatch: progressPoints >= slot.requiredPoints,
+          startedAt: slot.startedAt.toISOString(),
+        }
+      }),
+    )
+
+    const claimedSet = new Set(claimRows.map((c) => `${c.questId}:${c.cycleKey}`))
+    const quests: PetQuestDto[] = PET_QUESTS.map((q) => {
+      const cycleKey = q.cycle === 'DAILY' ? today : weekKey
+      const progress = questMetrics[q.id] ?? 0
+      const claimed = claimedSet.has(`${q.id}:${cycleKey}`)
+      return {
+        id: q.id,
+        cycle: q.cycle,
+        title: q.title,
+        description: q.description,
+        progress: Math.min(progress, q.target),
+        target: q.target,
+        unitLabel: q.unitLabel,
+        claimed,
+        claimable: !claimed && progress >= q.target,
+        rewards: q.rewards,
+      }
+    })
+
+    const boughtMap = new Map(shopRows.map((r) => [r.itemId, r.quantity]))
+    const shop = PET_SHOP_ITEMS.map((item) => {
+      const boughtThisWeek = boughtMap.get(item.itemId) ?? 0
+      return {
+        ...item,
+        boughtThisWeek,
+        remainingThisWeek: item.weeklyLimit === null ? null : Math.max(0, item.weeklyLimit - boughtThisWeek),
+      }
+    })
+
+    return { rewardPoints, inventory, pets, activePet, incubators, unlockedSkins, quests, shop }
+  }
+
+  async startIncubate(userId: string, input: StartIncubateInput): Promise<PetStateDto> {
+    const egg = getPetEggDef(input.eggId)
+    if (!egg) throw new AppException('VALIDATION_FAILED', 'Loại trứng không hợp lệ', 400)
+
+    await this.db.transaction(async (tx) => {
+      const [existingSlot] = await tx
+        .select({ id: userPetIncubators.id })
+        .from(userPetIncubators)
+        .where(and(eq(userPetIncubators.userId, userId), eq(userPetIncubators.slotIndex, input.slotIndex)))
+        .limit(1)
+      if (existingSlot) {
+        throw new AppException('CONFLICT', 'Ổ ấp này đang có trứng.', 409)
+      }
+
+      const [deducted] = await tx
+        .update(userPetInventory)
+        .set({ quantity: sql`${userPetInventory.quantity} - 1`, updatedAt: new Date() })
+        .where(and(eq(userPetInventory.userId, userId), eq(userPetInventory.itemId, input.eggId), gte(userPetInventory.quantity, 1)))
+        .returning()
+      if (!deducted) {
+        throw new AppException('VALIDATION_FAILED', `Bạn không có ${egg.name} trong kho.`, 400)
+      }
+
+      await tx.insert(userPetIncubators).values({
+        userId,
+        slotIndex: input.slotIndex,
+        eggId: egg.id,
+        requiredPoints: egg.hatchRequiredPoints,
+        startedAt: new Date(),
+        bonusPoints: 0,
+      })
+    })
+
+    return this.getState(userId)
+  }
+
+  async hatchIncubator(userId: string, input: HatchIncubatorInput): Promise<HatchResultDto> {
+    const [slot] = await this.db
+      .select()
+      .from(userPetIncubators)
+      .where(and(eq(userPetIncubators.id, input.incubatorId), eq(userPetIncubators.userId, userId)))
+      .limit(1)
+    if (!slot) throw new AppException('NOT_FOUND', 'Không tìm thấy ổ ấp.', 404)
+
+    const studyPts = await this.computeStudyProgressSince(userId, slot.startedAt)
+    const totalPts = studyPts + slot.bonusPoints
+    if (totalPts < slot.requiredPoints) {
+      throw new AppException(
+        'VALIDATION_FAILED',
+        `Trứng chưa đủ tiến độ học để nở (${totalPts}/${slot.requiredPoints} điểm học).`,
+        400,
+      )
+    }
+
+    const eggId = slot.eggId as PetEggId
+    const speciesId = rollSpeciesFromEgg(eggId)
+    const species = getPetSpeciesDef(speciesId)
+    const now = new Date()
+
+    return this.db.transaction(async (tx) => {
+      const [removed] = await tx
+        .delete(userPetIncubators)
+        .where(and(eq(userPetIncubators.id, input.incubatorId), eq(userPetIncubators.userId, userId)))
+        .returning()
+      if (!removed) {
+        throw new AppException('CONFLICT', 'Trứng đã được ấp nở trước đó.', 409)
+      }
+
+      const [existingPet] = await tx
+        .select()
+        .from(userPets)
+        .where(and(eq(userPets.userId, userId), eq(userPets.speciesId, speciesId)))
+        .limit(1)
+
+      if (existingPet) {
+        const dup = DUPLICATE_HATCH_REWARDS[species.rarity]
+        const next = applyPetXp(existingPet.level, existingPet.xp, dup.xp)
+        const [updated] = await tx
+          .update(userPets)
+          .set({ level: next.level, xp: next.xp, updatedAt: now })
+          .where(eq(userPets.id, existingPet.id))
+          .returning()
+        await this.grantInventoryTx(tx, userId, dup.foodId, dup.foodQty, now)
+        return {
+          outcome: 'DUPLICATE',
+          eggId,
+          speciesId,
+          pet: {
+            id: updated!.id,
+            speciesId: updated!.speciesId as PetSpeciesId,
+            nickname: updated!.nickname,
+            level: updated!.level,
+            xp: updated!.xp,
+            xpToNext: updated!.level >= PET_MAX_LEVEL ? null : xpForNextLevel(updated!.level),
+            stage: updated!.stage as PetStage,
+            displayStage: effectivePetDisplayStage(updated!.stage, updated!.displayStage),
+            isActive: updated!.isActive,
+            equippedSkinId: updated!.equippedSkinId as PetSkinId,
+            hatchedAt: updated!.hatchedAt.toISOString(),
+          },
+          bonusXp: dup.xp,
+          bonusFoodId: dup.foodId,
+          bonusFoodQty: dup.foodQty,
+        }
+      }
+
+      const [hasActive] = await tx
+        .select({ id: userPets.id })
+        .from(userPets)
+        .where(and(eq(userPets.userId, userId), eq(userPets.isActive, true)))
+        .limit(1)
+
+      const [created] = await tx
+        .insert(userPets)
+        .values({
+          userId,
+          speciesId,
+          level: 1,
+          xp: 0,
+          stage: 1,
+          isActive: !hasActive,
+          equippedSkinId: 'none',
+          hatchedAt: now,
+          updatedAt: now,
+        })
+        .returning()
+
+      return {
+        outcome: 'NEW',
+        eggId,
+        speciesId,
+        pet: {
+          id: created!.id,
+          speciesId: created!.speciesId as PetSpeciesId,
+          nickname: created!.nickname,
+          level: created!.level,
+          xp: created!.xp,
+          xpToNext: xpForNextLevel(created!.level),
+          stage: created!.stage as PetStage,
+          displayStage: effectivePetDisplayStage(created!.stage, created!.displayStage),
+          isActive: created!.isActive,
+          equippedSkinId: 'none',
+          hatchedAt: created!.hatchedAt.toISOString(),
+        },
+        bonusXp: 0,
+        bonusFoodId: null,
+        bonusFoodQty: 0,
+      }
+    })
+  }
+
+  async feedPet(userId: string, input: FeedPetInput): Promise<PetStateDto> {
+    const food = getPetFoodDef(input.foodId)
+    if (!food) throw new AppException('VALIDATION_FAILED', 'Thức ăn không hợp lệ.', 400)
+
+    await this.db.transaction(async (tx) => {
+      const [pet] = await tx
+        .select()
+        .from(userPets)
+        .where(and(eq(userPets.id, input.petId), eq(userPets.userId, userId)))
+        .limit(1)
+      if (!pet) throw new AppException('NOT_FOUND', 'Không tìm thấy Pet.', 404)
+      if (pet.level >= PET_MAX_LEVEL) {
+        throw new AppException('VALIDATION_FAILED', 'Pet đã đạt cấp độ tối đa.', 400)
+      }
+
+      const [deducted] = await tx
+        .update(userPetInventory)
+        .set({ quantity: sql`${userPetInventory.quantity} - ${input.quantity}`, updatedAt: new Date() })
+        .where(and(eq(userPetInventory.userId, userId), eq(userPetInventory.itemId, food.id), gte(userPetInventory.quantity, input.quantity)))
+        .returning()
+      if (!deducted) {
+        throw new AppException('VALIDATION_FAILED', `Không đủ ${food.name} trong kho.`, 400)
+      }
+
+      const next = applyPetXp(pet.level, pet.xp, food.xp * input.quantity)
+      await tx
+        .update(userPets)
+        .set({ level: next.level, xp: next.xp, updatedAt: new Date() })
+        .where(eq(userPets.id, pet.id))
+    })
+
+    return this.getState(userId)
+  }
+
+  async evolvePet(userId: string, input: EvolvePetInput): Promise<PetStateDto> {
+    await this.db.transaction(async (tx) => {
+      const [pet] = await tx
+        .select()
+        .from(userPets)
+        .where(and(eq(userPets.id, input.petId), eq(userPets.userId, userId)))
+        .limit(1)
+      if (!pet) throw new AppException('NOT_FOUND', 'Không tìm thấy Pet.', 404)
+      if (pet.stage >= 3) {
+        throw new AppException('VALIDATION_FAILED', 'Pet đã đạt bậc tiến hóa tối đa.', 400)
+      }
+      const nextStage = (pet.stage + 1) as 2 | 3
+      const req = PET_EVOLUTION_REQUIREMENTS[nextStage]
+      if (pet.level < req.minLevel) {
+        throw new AppException('VALIDATION_FAILED', `Cần đạt cấp ${req.minLevel} để tiến hóa bậc ${nextStage}.`, 400)
+      }
+
+      const [deducted] = await tx
+        .update(userPetInventory)
+        .set({ quantity: sql`${userPetInventory.quantity} - ${req.stones}`, updatedAt: new Date() })
+        .where(and(eq(userPetInventory.userId, userId), eq(userPetInventory.itemId, PET_EVO_STONE_ID), gte(userPetInventory.quantity, req.stones)))
+        .returning()
+      if (!deducted) {
+        throw new AppException('VALIDATION_FAILED', `Cần ${req.stones} Đá Tiến Hóa để tiến hóa bậc ${nextStage}.`, 400)
+      }
+
+      await tx
+        .update(userPets)
+        .set({ stage: nextStage, displayStage: null, updatedAt: new Date() })
+        .where(eq(userPets.id, pet.id))
+    })
+
+    return this.getState(userId)
+  }
+
+  async setActivePet(userId: string, input: EquipPetInput): Promise<PetStateDto> {
+    await this.db.transaction(async (tx) => {
+      const [pet] = await tx
+        .select({ id: userPets.id })
+        .from(userPets)
+        .where(and(eq(userPets.id, input.petId), eq(userPets.userId, userId)))
+        .limit(1)
+      if (!pet) throw new AppException('NOT_FOUND', 'Không tìm thấy Pet.', 404)
+
+      await tx.update(userPets).set({ isActive: false }).where(and(eq(userPets.userId, userId), eq(userPets.isActive, true)))
+      const patch: Partial<typeof userPets.$inferInsert> = { isActive: true, updatedAt: new Date() }
+      if (input.nickname !== undefined) {
+        patch.nickname = input.nickname && input.nickname.trim().length > 0 ? input.nickname.trim() : null
+      }
+      await tx.update(userPets).set(patch).where(eq(userPets.id, input.petId))
+    })
+
+    return this.getState(userId)
+  }
+
+  async equipSkin(userId: string, input: EquipPetSkinInput): Promise<PetStateDto> {
+    const now = new Date()
+    const [pet] = await this.db
+      .select({ id: userPets.id })
+      .from(userPets)
+      .where(and(eq(userPets.id, input.petId), eq(userPets.userId, userId)))
+      .limit(1)
+    if (!pet) throw new AppException('NOT_FOUND', 'Không tìm thấy Pet.', 404)
+
+    if (input.skinId !== 'none') {
+      const [owned] = await this.db
+        .select()
+        .from(userPetSkins)
+        .where(and(eq(userPetSkins.userId, userId), eq(userPetSkins.skinId, input.skinId)))
+        .limit(1)
+      if (!owned || effectivePetSkin(owned.skinId, owned.expiresAt, now) === 'none') {
+        throw new AppException('FORBIDDEN', 'Bạn chưa sở hữu hoặc skin này đã hết hạn.', 403)
+      }
+    }
+
+    await this.db
+      .update(userPets)
+      .set({ equippedSkinId: input.skinId, updatedAt: now })
+      .where(eq(userPets.id, input.petId))
+
+    return this.getState(userId, now)
+  }
+
+  async setDisplayStage(userId: string, input: EquipPetStageInput): Promise<PetStateDto> {
+    const now = new Date()
+    const [pet] = await this.db
+      .select({ id: userPets.id, stage: userPets.stage })
+      .from(userPets)
+      .where(and(eq(userPets.id, input.petId), eq(userPets.userId, userId)))
+      .limit(1)
+    if (!pet) throw AppException.notFound('Không tìm thấy Pet.')
+    if (input.displayStage > pet.stage) {
+      throw AppException.badRequest('Pet chưa tiến hóa đến bậc ngoại hình này.')
+    }
+
+    await this.db
+      .update(userPets)
+      .set({
+        displayStage: input.displayStage === pet.stage ? null : input.displayStage,
+        updatedAt: now,
+      })
+      .where(eq(userPets.id, input.petId))
+
+    return this.getState(userId, now)
+  }
+
+  async claimQuest(userId: string, input: ClaimPetQuestInput): Promise<PetStateDto> {
+    const quest = PET_QUESTS.find((q) => q.id === input.questId)
+    if (!quest) throw new AppException('NOT_FOUND', 'Nhiệm vụ không tồn tại.', 404)
+
+    const now = new Date()
+    const today = localDay(now)
+    const weekKey = weekStartDay(now)
+    const cycleKey = quest.cycle === 'DAILY' ? today : weekKey
+    const metrics = await this.computeQuestMetrics(userId, today, weekKey)
+    const progress = metrics[quest.id] ?? 0
+    if (progress < quest.target) {
+      throw new AppException('VALIDATION_FAILED', `Chưa hoàn thành nhiệm vụ (${progress}/${quest.target}).`, 400)
+    }
+
+    await this.db.transaction(async (tx) => {
+      const [inserted] = await tx
+        .insert(userPetQuestClaims)
+        .values({ userId, questId: quest.id, cycleKey, claimedAt: now })
+        .onConflictDoNothing({ target: [userPetQuestClaims.userId, userPetQuestClaims.questId, userPetQuestClaims.cycleKey] })
+        .returning({ questId: userPetQuestClaims.questId })
+      if (!inserted) {
+        throw new AppException('CONFLICT', 'Bạn đã nhận thưởng nhiệm vụ này rồi.', 409)
+      }
+
+      for (const r of quest.rewards) {
+        await this.grantInventoryTx(tx, userId, r.itemId, r.quantity, now)
+      }
+    })
+
+    return this.getState(userId, now)
+  }
+
+  async buyShopItem(userId: string, input: BuyPetShopInput): Promise<PetStateDto> {
+    const catalog = PET_SHOP_ITEMS.find((i) => i.itemId === input.itemId)
+    if (!catalog) throw new AppException('NOT_FOUND', 'Vật phẩm không có trong shop.', 404)
+
+    const now = new Date()
+    const weekKey = weekStartDay(now)
+    const totalCost = catalog.pricePoints * input.quantity
+
+    await this.db.transaction(async (tx) => {
+      const [debited] = await tx
+        .update(users)
+        .set({ rewardPoints: sql`${users.rewardPoints} - ${totalCost}`, updatedAt: now })
+        .where(and(eq(users.id, userId), gte(users.rewardPoints, totalCost)))
+        .returning({ rewardPoints: users.rewardPoints })
+      if (!debited) {
+        throw new AppException('VALIDATION_FAILED', 'Không đủ điểm thưởng để đổi vật phẩm này.', 400)
+      }
+
+      if (catalog.weeklyLimit !== null) {
+        const res = (await tx.execute(sql`
+          insert into user_pet_shop_purchases (user_id, item_id, week_key, quantity, updated_at)
+          values (${userId}, ${catalog.itemId}, ${weekKey}, ${input.quantity}, ${now})
+          on conflict (user_id, item_id, week_key) do update
+            set quantity = user_pet_shop_purchases.quantity + ${input.quantity},
+                updated_at = ${now}
+            where user_pet_shop_purchases.quantity + ${input.quantity} <= ${catalog.weeklyLimit}
+          returning quantity
+        `)) as unknown as Rows<{ quantity: number }>
+        if (res.rows.length === 0 || Number(res.rows[0]!.quantity) > catalog.weeklyLimit) {
+          throw new AppException('VALIDATION_FAILED', `Vật phẩm này chỉ được mua tối đa ${catalog.weeklyLimit} lượt mỗi tuần.`, 400)
+        }
+      }
+
+      await tx.insert(rewardPointLedger).values({
+        userId,
+        delta: -totalCost,
+        reason: `Đổi ${input.quantity}× ${getPetItemLabel(catalog.itemId)} tại Shop Pet`,
+        source: 'PET_SHOP',
+        createdAt: now,
+      })
+
+      await this.grantInventoryTx(tx, userId, catalog.itemId, input.quantity, now)
+    })
+
+    return this.getState(userId, now)
+  }
+
+  async adminGrant(actor: { id: string; role: Role }, input: AdminGrantPetItemInput, ip?: string) {
+    const [target] = await this.db
+      .select({ id: users.id, role: users.role, fullName: users.fullName })
+      .from(users)
+      .where(eq(users.id, input.userId))
+      .limit(1)
+    if (!target || target.role !== 'STUDENT') {
+      throw AppException.notFound('Chỉ có thể thưởng cho tài khoản học viên.')
+    }
+
+    if (actor.role === 'TEACHER') {
+      if (input.kind !== 'STUDY_POINTS') {
+        throw AppException.forbidden('Giáo viên chỉ có thể thưởng điểm học ấp trứng cho học viên.')
+      }
+      const [inClass] = await this.db
+        .select({ userId: classMembers.userId })
+        .from(classMembers)
+        .innerJoin(classTeachers, eq(classTeachers.classId, classMembers.classId))
+        .where(and(eq(classMembers.userId, target.id), eq(classTeachers.userId, actor.id)))
+        .limit(1)
+      if (!inClass) {
+        throw AppException.forbidden('Bạn chỉ có thể thưởng cho học viên trong lớp mình phụ trách.')
+      }
+    }
+
+    const now = new Date()
+    await this.db.transaction(async (tx) => {
+      if (input.kind === 'ITEM' && input.itemId) {
+        await this.grantInventoryTx(tx, target.id, input.itemId, input.quantity, now)
+      } else if (input.kind === 'SKIN' && input.skinId && input.skinId !== 'none') {
+        const expiresAt = input.expiresDays ? new Date(now.getTime() + input.expiresDays * 86_400_000) : null
+        await this.grantSkinTx(tx, target.id, input.skinId, expiresAt, now)
+      } else if (input.kind === 'STUDY_POINTS' && input.studyPoints) {
+        const updated = await tx
+          .update(userPetIncubators)
+          .set({ bonusPoints: sql`${userPetIncubators.bonusPoints} + ${input.studyPoints}` })
+          .where(eq(userPetIncubators.userId, target.id))
+          .returning({ id: userPetIncubators.id })
+        if (updated.length === 0) {
+          throw AppException.badRequest('Học viên hiện chưa đặt trứng nào trong ổ ấp.')
+        }
+      }
+    })
+
+    await this.audit.log({
+      action: 'ADMIN_PET_GRANT',
+      actorId: actor.id,
+      entityType: 'user',
+      entityId: target.id,
+      metadata: {
+        kind: input.kind,
+        itemId: input.itemId,
+        quantity: input.quantity,
+        skinId: input.skinId,
+        expiresDays: input.expiresDays,
+        studyPoints: input.studyPoints,
+        reason: input.reason,
+      },
+      ip,
+    })
+
+    return { ok: true, userId: target.id, fullName: target.fullName }
+  }
+
+  async grantInventoryTx(tx: DbTx, userId: string, itemId: PetInventoryItemId, quantity: number, now: Date) {
+    if (quantity <= 0) return
+    await tx
+      .insert(userPetInventory)
+      .values({ userId, itemId, quantity, updatedAt: now })
+      .onConflictDoUpdate({
+        target: [userPetInventory.userId, userPetInventory.itemId],
+        set: {
+          quantity: sql`${userPetInventory.quantity} + ${quantity}`,
+          updatedAt: now,
+        },
+      })
+  }
+
+  async grantSkinTx(tx: DbTx, userId: string, skinId: PetSkinId, expiresAt: Date | null, now: Date) {
+    if (skinId === 'none') return
+    await tx
+      .insert(userPetSkins)
+      .values({ userId, skinId, unlockedAt: now, expiresAt })
+      .onConflictDoUpdate({
+        target: [userPetSkins.userId, userPetSkins.skinId],
+        set: {
+          unlockedAt: now,
+          expiresAt: sql`case when ${userPetSkins.expiresAt} is null or excluded.expires_at is null then null else greatest(${userPetSkins.expiresAt}, excluded.expires_at) end`,
+        },
+      })
+  }
+
+  private async ensureAdminAllPets(userId: string, now: Date) {
+    const [existingPets, existingSkins, existingInv] = await Promise.all([
+      this.db.select({ id: userPets.id }).from(userPets).where(eq(userPets.userId, userId)),
+      this.db.select({ skinId: userPetSkins.skinId }).from(userPetSkins).where(eq(userPetSkins.userId, userId)),
+      this.db.select({ itemId: userPetInventory.itemId }).from(userPetInventory).where(eq(userPetInventory.userId, userId)).limit(1),
+    ])
+
+    const exclusiveSkins = PET_SKINS.filter((s) => s.id !== 'none')
+    if (existingPets.length >= PET_SPECIES.length && existingSkins.length >= exclusiveSkins.length && existingInv.length > 0) {
+      return
+    }
+
+    await this.db.transaction(async (tx) => {
+      await tx
+        .insert(userPets)
+        .values(
+          PET_SPECIES.map((sp) => ({
+            userId,
+            speciesId: sp.id,
+            level: 30,
+            xp: 0,
+            stage: 3,
+            isActive: false,
+            equippedSkinId: sp.id === 'solar-dragon' ? 'skin-center-top1' : 'none',
+            hatchedAt: now,
+            updatedAt: now,
+          })),
+        )
+        .onConflictDoNothing()
+
+      await tx.execute(sql`
+        update user_pets
+        set is_active = true
+        where user_id = ${userId}
+          and species_id = 'solar-dragon'
+          and not exists (
+            select 1 from user_pets where user_id = ${userId} and is_active = true
+          )
+      `)
+
+      await tx
+        .insert(userPetSkins)
+        .values(
+          exclusiveSkins.map((sk) => ({
+            userId,
+            skinId: sk.id,
+            unlockedAt: now,
+            expiresAt: null,
+          })),
+        )
+        .onConflictDoNothing()
+
+      if (existingInv.length === 0) {
+        await tx
+          .insert(userPetInventory)
+          .values(
+            PET_INVENTORY_ITEM_IDS.map((itemId) => ({
+              userId,
+              itemId,
+              quantity: itemId.startsWith('egg-') ? 5 : 10,
+              updatedAt: now,
+            })),
+          )
+          .onConflictDoNothing()
+      }
+    })
+  }
+
+  private async computeStudyProgressSince(userId: string, since: Date): Promise<number> {
+    const sinceIso = since.toISOString()
+    const [cardsRes, gamesRes, attemptsRes] = await Promise.all([
+      this.db.execute(sql`
+        select count(*)::int as n
+        from card_reviews
+        where user_id = ${userId}
+          and updated_at >= ${sinceIso}::timestamptz
+      `) as unknown as Promise<Rows<{ n: number }>>,
+      this.db.execute(sql`
+        select count(*)::int as n
+        from vocab_game_logs
+        where user_id = ${userId}
+          and score > 0
+          and played_at >= ${sinceIso}::timestamptz
+      `) as unknown as Promise<Rows<{ n: number }>>,
+      this.db.execute(sql`
+        select
+          count(*) filter (where assignment_id is null)::int as exams,
+          count(*) filter (where assignment_id is not null)::int as assignments
+        from attempts
+        where user_id = ${userId}
+          and status in ('SUBMITTED', 'EXPIRED')
+          and (coalesce(correct_count, 0) + coalesce(incorrect_count, 0)) > 0
+          and submitted_at >= ${sinceIso}::timestamptz
+      `) as unknown as Promise<Rows<{ exams: number; assignments: number }>>,
+    ])
+
+    const cards = Number(cardsRes.rows[0]?.n ?? 0)
+    const games = Number(gamesRes.rows[0]?.n ?? 0)
+    const exams = Number(attemptsRes.rows[0]?.exams ?? 0)
+    const assignments = Number(attemptsRes.rows[0]?.assignments ?? 0)
+
+    return (
+      cards * INCUBATOR_PROGRESS_WEIGHTS.flashcard +
+      games * INCUBATOR_PROGRESS_WEIGHTS.vocabGame +
+      exams * INCUBATOR_PROGRESS_WEIGHTS.examSubmit +
+      assignments * INCUBATOR_PROGRESS_WEIGHTS.assignmentSubmit
+    )
+  }
+
+  private async computeQuestMetrics(userId: string, today: string, weekKey: string): Promise<Record<string, number>> {
+    const dayStartIso = startOfLocalDay(today).toISOString()
+    const weekStartIso = startOfLocalDay(weekKey).toISOString()
+
+    const [dailyCards, dailyGames, dailyAttempts, weeklyAssignments, weeklyCorrect, weeklyDays] = await Promise.all([
+      this.db.execute(sql`
+        select count(*)::int as n
+        from card_reviews
+        where user_id = ${userId}
+          and updated_at >= ${dayStartIso}::timestamptz
+      `) as unknown as Promise<Rows<{ n: number }>>,
+      this.db.execute(sql`
+        select count(*)::int as n
+        from vocab_game_logs
+        where user_id = ${userId}
+          and score > 0
+          and played_at >= ${dayStartIso}::timestamptz
+      `) as unknown as Promise<Rows<{ n: number }>>,
+      this.db.execute(sql`
+        select count(*)::int as n
+        from attempts
+        where user_id = ${userId}
+          and status in ('SUBMITTED', 'EXPIRED')
+          and (coalesce(correct_count, 0) + coalesce(incorrect_count, 0)) > 0
+          and submitted_at >= ${dayStartIso}::timestamptz
+      `) as unknown as Promise<Rows<{ n: number }>>,
+      this.db.execute(sql`
+        select count(distinct assignment_id)::int as n
+        from attempts
+        where user_id = ${userId}
+          and assignment_id is not null
+          and status in ('SUBMITTED', 'EXPIRED')
+          and (coalesce(correct_count, 0) + coalesce(incorrect_count, 0)) > 0
+          and submitted_at >= ${weekStartIso}::timestamptz
+      `) as unknown as Promise<Rows<{ n: number }>>,
+      this.db.execute(sql`
+        select coalesce(sum(correct_count), 0)::int as n
+        from attempts
+        where user_id = ${userId}
+          and status in ('SUBMITTED', 'EXPIRED')
+          and (coalesce(correct_count, 0) + coalesce(incorrect_count, 0)) > 0
+          and submitted_at >= ${weekStartIso}::timestamptz
+      `) as unknown as Promise<Rows<{ n: number }>>,
+      this.db.execute(sql`
+        select count(distinct day)::int as n from (
+          select to_char(updated_at at time zone ${TZ_SQL}, 'YYYY-MM-DD') as day
+          from card_reviews
+          where user_id = ${userId} and updated_at >= ${weekStartIso}::timestamptz
+          union
+          select played_day as day
+          from vocab_game_logs
+          where user_id = ${userId} and score > 0 and played_at >= ${weekStartIso}::timestamptz
+          union
+          select to_char(submitted_at at time zone ${TZ_SQL}, 'YYYY-MM-DD') as day
+          from attempts
+          where user_id = ${userId}
+            and status in ('SUBMITTED', 'EXPIRED')
+            and (coalesce(correct_count, 0) + coalesce(incorrect_count, 0)) > 0
+            and submitted_at >= ${weekStartIso}::timestamptz
+        ) active
+      `) as unknown as Promise<Rows<{ n: number }>>,
+    ])
+
+    return {
+      'daily-cards': Number(dailyCards.rows[0]?.n ?? 0),
+      'daily-study': Number(dailyGames.rows[0]?.n ?? 0) + Number(dailyAttempts.rows[0]?.n ?? 0),
+      'weekly-assignment': Number(weeklyAssignments.rows[0]?.n ?? 0),
+      'weekly-practice': Number(weeklyCorrect.rows[0]?.n ?? 0),
+      'weekly-streak': Number(weeklyDays.rows[0]?.n ?? 0),
+    }
+  }
+}

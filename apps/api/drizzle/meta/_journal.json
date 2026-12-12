@@ -197,6 +197,48 @@
       "when": 1793900000000,
       "tag": "0028_account_avatars",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1794000000000,
+      "tag": "0029_honor_rewards",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1794100000000,
+      "tag": "0030_vocab_theme_year_games",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1794200000000,
+      "tag": "0031_navy_theme_defaults",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1794300000000,
+      "tag": "0032_student_theme_permissions",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1794400000000,
+      "tag": "0033_pet_system",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1794500000000,
+      "tag": "0034_pet_display_stage",
+      "breakpoints": true
     }
   ]
 }

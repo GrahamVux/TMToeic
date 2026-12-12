@@ -16,6 +16,7 @@ import { ExamsModule } from './exams/exams.module'
 import { ProgressModule } from './progress/progress.module'
 import { SiteModule } from './site/site.module'
 import { StudyModule } from './study/study.module'
+import { PetsModule } from './pets/pets.module'
 import { BugReportsModule } from './bugs/bug-reports.module'
 import { StorageModule } from './storage/storage.module'
 import { HealthController } from './health/health.controller'
@@ -38,6 +39,7 @@ import { UsersModule } from './users/users.module'
     SiteModule,
     BugReportsModule,
     StudyModule,
+    PetsModule,
   ],
   controllers: [CatalogController, HealthController],
   providers: [

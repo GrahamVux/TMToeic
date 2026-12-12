@@ -2,11 +2,14 @@ import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common'
 import {
   DEFAULT_NEW_ACCOUNT_PASSWORD,
   teacherGrants,
+  type BulkUserStatusInput,
   type CreateStaffInput,
   type CreateStudentInput,
   type CredentialsIssuedDto,
+  type ExportStudentsQuery,
   type ListUsersQuery,
   type Paginated,
+  type Role,
   type StudentStatsDto,
   type TeacherPermissions,
   type UpdateTeacherPermissionsInput,
@@ -22,7 +25,7 @@ import type { AuthUser } from '../common/decorators'
 import { APP_CONFIG, type AppConfig } from '../config/app-config'
 import { DB, type Db } from '../db/database.module'
 import { classMembers, classTeachers, classes, users, type UserRow } from '../db/schema'
-import { readStudentSheet, StudentSheetError, studentResultSheet, studentTemplate } from './student-sheet'
+import { readStudentSheet, StudentSheetError, studentExportSheet, studentResultSheet, studentTemplate } from './student-sheet'
 import { toUserDto } from './user.mapper'
 
 type Actor = Pick<AuthUser, 'id' | 'role' | 'permissions'> & { ip?: string }
@@ -199,16 +202,22 @@ export class UsersService implements OnModuleInit {
   }
 
   // ---------------------------------------------------------------- read
-  async list(actor: Actor, query: ListUsersQuery): Promise<Paginated<UserDto>> {
+  private async buildListQuery(
+    actor: Actor,
+    query: Omit<ListUsersQuery, 'page' | 'pageSize'>,
+    forcedRole?: Role,
+  ): Promise<{ empty: true } | { empty: false; where: SQL | undefined; orderClauses: SQL[] }> {
     this.assertAnyGrant(actor)
     const conditions: SQL[] = []
     const mine = actor.role === 'TEACHER' ? await this.managedClassIds(actor.id) : null
-    if (mine && mine.length === 0) return { items: [], total: 0, page: query.page, pageSize: query.pageSize }
+    if (mine && mine.length === 0) return { empty: true }
     if (mine && query.classId && !mine.includes(query.classId)) throw AppException.forbidden('Bạn không quản lý lớp này.')
-    // Teachers only see students; admins see everyone.
-    const role = actor.role === 'TEACHER' ? 'STUDENT' : query.role
+    // Teachers only see students; admins see everyone unless forcedRole is set.
+    const role = forcedRole ?? (actor.role === 'TEACHER' ? 'STUDENT' : query.role)
     if (role) conditions.push(eq(users.role, role))
     if (query.status) conditions.push(eq(users.status, query.status))
+    if (query.pendingFirstLogin === 'true') conditions.push(eq(users.mustChangePassword, true))
+    else if (query.pendingFirstLogin === 'false') conditions.push(eq(users.mustChangePassword, false))
     if (query.classId) conditions.push(inArray(users.id, this.memberIds([query.classId])))
     else if (mine) conditions.push(inArray(users.id, this.memberIds(mine)))
     if (query.q) {
@@ -217,16 +226,105 @@ export class UsersService implements OnModuleInit {
     }
     const where = conditions.length ? and(...conditions) : undefined
 
-    const [{ total }] = await this.db.select({ total: sql<number>`count(*)::int` }).from(users).where(where)
+    const sortBy = query.sortBy ?? 'createdAt'
+    const sortDir = query.sortDir ?? (sortBy === 'fullName' || sortBy === 'studentCode' || sortBy === 'status' ? 'asc' : 'desc')
+    const statusRank = sql`case when ${users.status} = 'ACTIVE' and not ${users.mustChangePassword} then 0 when ${users.status} = 'ACTIVE' and ${users.mustChangePassword} then 1 else 2 end`
+    const primaryOrder =
+      sortBy === 'fullName'
+        ? sortDir === 'asc' ? asc(users.fullName) : desc(users.fullName)
+        : sortBy === 'studentCode'
+          ? sortDir === 'asc' ? sql`${users.studentCode} asc nulls last` : sql`${users.studentCode} desc nulls last`
+          : sortBy === 'targetScore'
+            ? sortDir === 'asc' ? sql`${users.targetScore} asc nulls last` : sql`${users.targetScore} desc nulls last`
+            : sortBy === 'status'
+              ? sortDir === 'asc' ? sql`${statusRank} asc` : sql`${statusRank} desc`
+              : sortDir === 'asc' ? asc(users.createdAt) : desc(users.createdAt)
+
+    const orderClauses = [
+      asc(users.role),
+      primaryOrder,
+      ...(sortBy !== 'createdAt' ? [desc(users.createdAt)] : []),
+      asc(users.id),
+    ]
+    return { empty: false, where, orderClauses }
+  }
+
+  async list(actor: Actor, query: ListUsersQuery): Promise<Paginated<UserDto>> {
+    const built = await this.buildListQuery(actor, query)
+    if (built.empty) return { items: [], total: 0, page: query.page, pageSize: query.pageSize }
+
+    const [{ total }] = await this.db.select({ total: sql<number>`count(*)::int` }).from(users).where(built.where)
     const rows = await this.db
       .select()
       .from(users)
-      .where(where)
-      .orderBy(asc(users.role), desc(users.createdAt))
+      .where(built.where)
+      .orderBy(...built.orderClauses)
       .limit(query.pageSize)
       .offset((query.page - 1) * query.pageSize)
 
     return { items: await this.withClasses(rows), total, page: query.page, pageSize: query.pageSize }
+  }
+
+  async exportStudents(actor: Actor, query: ExportStudentsQuery): Promise<Buffer> {
+    const built = await this.buildListQuery(actor, query, 'STUDENT')
+    if (built.empty) return studentExportSheet([])
+
+    const rows = await this.db
+      .select()
+      .from(users)
+      .where(built.where)
+      .orderBy(...built.orderClauses)
+      .limit(5000)
+
+    return studentExportSheet(await this.withClasses(rows))
+  }
+
+  async bulkSetStatus(actor: Actor, input: BulkUserStatusInput): Promise<{ updated: number }> {
+    this.assertGrant(actor, 'createStudents')
+    const userIds = [...new Set(input.userIds)]
+    if (userIds.includes(actor.id)) {
+      throw AppException.badRequest('Không thể tự thay đổi trạng thái tài khoản của mình')
+    }
+    const found = await this.db
+      .select({ id: users.id })
+      .from(users)
+      .where(and(inArray(users.id, userIds), eq(users.role, 'STUDENT')))
+    if (found.length !== userIds.length) {
+      throw AppException.badRequest('Chỉ có thể cập nhật tài khoản học viên hợp lệ')
+    }
+    if (actor.role === 'TEACHER') {
+      const mine = await this.managedClassIds(actor.id)
+      if (mine.length === 0) throw AppException.forbidden('Bạn chỉ quản lý học viên trong lớp được giao')
+      const inMine = await this.db
+        .select({ userId: classMembers.userId })
+        .from(classMembers)
+        .where(and(inArray(classMembers.userId, userIds), inArray(classMembers.classId, mine)))
+      if (inMine.length !== userIds.length) {
+        throw AppException.forbidden('Bạn chỉ quản lý học viên trong lớp được giao')
+      }
+    }
+
+    await this.db
+      .update(users)
+      .set({
+        status: input.status,
+        ...(input.status === 'ACTIVE' ? { failedLoginCount: 0, lockedUntil: null } : {}),
+        updatedAt: new Date(),
+      })
+      .where(inArray(users.id, userIds))
+
+    if (input.status === 'DISABLED') {
+      await Promise.all(userIds.map((id) => this.auth.revokeAllSessions(id, 'ACCOUNT_DISABLED')))
+    }
+
+    await this.audit.log({
+      action: input.status === 'DISABLED' ? 'USERS_BULK_DISABLED' : 'USERS_BULK_ENABLED',
+      actorId: actor.id,
+      entityType: 'user',
+      metadata: { count: userIds.length, userIds },
+      ip: actor.ip,
+    })
+    return { updated: userIds.length }
   }
 
   async studentStats(actor: Actor, classId?: string): Promise<StudentStatsDto> {

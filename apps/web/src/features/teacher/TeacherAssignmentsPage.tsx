@@ -1,5 +1,6 @@
 import { useAuth } from '@/app/AuthContext'
 import { Button } from '@/components/ui/Button'
+import { CalendarDateTimePicker } from '@/components/ui/CalendarDateTimePicker'
 import { CornerNotice, flashNotice, type CornerNoticeState } from '@/components/ui/CornerNotice'
 import { FilePick } from '@/components/ui/FilePick'
 import { Modal } from '@/components/ui/Modal'
@@ -58,6 +59,8 @@ export function TeacherAssignmentsPage() {
   const [imageFiles, setImageFiles] = useState<File[]>([])
   const [formError, setFormError] = useState<string | null>(null)
   const [checkingId, setCheckingId] = useState<string | null>(null)
+  const [confirmClose, setConfirmClose] = useState<AssignmentDto | null>(null)
+  const [closeError, setCloseError] = useState<string | null>(null)
   const [composer, setComposer] = useState<'bank' | 'fill'>('bank')
 
   const exam = published.find((e) => e.id === examId) ?? null
@@ -132,9 +135,9 @@ export function TeacherAssignmentsPage() {
   return (
     <div className="space-y-8">
       <header>
-        <p className="text-xs tracking-[0.18em] text-gold-deep uppercase">Giao bài từ ngân hàng đề</p>
+        <p className="text-[13px] font-semibold tracking-[0.06em] text-gold-deep uppercase">Giao bài từ ngân hàng đề</p>
         <h1 className="serif mt-2 text-3xl sm:text-4xl">Bài tập về nhà</h1>
-        <p className="mt-2 text-sm text-ink/60">
+        <p className="mt-2 text-sm text-ink-soft">
           {canManage
             ? 'Giao part hoặc cả bộ đề từ ngân hàng, hoặc soạn bài điền từ. Bài điền từ có thể lưu vào bộ đề sau khi giao.'
             : 'Danh sách bài đã giao và tiến độ nộp bài của học viên.'}
@@ -143,10 +146,28 @@ export function TeacherAssignmentsPage() {
 
       {canManage ? (
         <div className="flex flex-wrap gap-2">
-          <button type="button" className={composer === 'bank' ? 'rounded-full bg-button px-4 py-2 text-sm font-semibold text-button-ink' : 'rounded-full bg-white px-4 py-2 text-sm font-semibold text-ink/70 ring-1 ring-ink/10'} onClick={() => setComposer('bank')}>
+          <button
+            type="button"
+            aria-pressed={composer === 'bank'}
+            className={
+              composer === 'bank'
+                ? 'min-h-10 rounded-full bg-button px-4 py-2 text-sm font-semibold text-button-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50'
+                : 'min-h-10 rounded-full bg-cream px-4 py-2 text-sm font-semibold text-ink-soft ring-1 ring-ink/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50'
+            }
+            onClick={() => setComposer('bank')}
+          >
             Từ bộ đề
           </button>
-          <button type="button" className={composer === 'fill' ? 'rounded-full bg-button px-4 py-2 text-sm font-semibold text-button-ink' : 'rounded-full bg-white px-4 py-2 text-sm font-semibold text-ink/70 ring-1 ring-ink/10'} onClick={() => setComposer('fill')}>
+          <button
+            type="button"
+            aria-pressed={composer === 'fill'}
+            className={
+              composer === 'fill'
+                ? 'min-h-10 rounded-full bg-button px-4 py-2 text-sm font-semibold text-button-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50'
+                : 'min-h-10 rounded-full bg-cream px-4 py-2 text-sm font-semibold text-ink-soft ring-1 ring-ink/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50'
+            }
+            onClick={() => setComposer('fill')}
+          >
             Điền từ
           </button>
         </div>
@@ -157,9 +178,9 @@ export function TeacherAssignmentsPage() {
       {canManage && composer === 'bank' ? <div className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">
         <Card className="p-5">
           <h2 className="serif text-2xl">1. Chọn đề & part</h2>
-          {exams.isPending ? <p className="mt-3 text-sm text-ink/55">Đang tải ngân hàng…</p> : null}
+          {exams.isPending ? <p className="mt-3 text-sm text-ink-soft">Đang tải ngân hàng…</p> : null}
           {published.length === 0 && !exams.isPending ? (
-            <p className="mt-3 text-sm text-ink/60">
+            <p className="mt-3 text-sm text-ink-soft">
               Chưa có đề xuất bản.{' '}
               <Link to="/admin/exams" className="text-gold-deep">
                 Vào kho đề để import
@@ -192,7 +213,7 @@ export function TeacherAssignmentsPage() {
             Ghi chú cho học viên
           </label>
           <Input id="asg-desc" className="mt-1" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Không bắt buộc" />
-          <div className="mt-3 grid grid-cols-2 gap-3">
+          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="block text-sm font-medium" htmlFor="asg-min">
                 Thời gian làm (phút)
@@ -203,15 +224,15 @@ export function TeacherAssignmentsPage() {
               <label className="block text-sm font-medium" htmlFor="asg-due">
                 Hạn nộp
               </label>
-              <Input id="asg-due" className="mt-1" type="datetime-local" value={dueAt} onChange={(e) => setDueAt(e.target.value)} />
+              <CalendarDateTimePicker id="asg-due" className="mt-1" value={dueAt} onChange={setDueAt} />
             </div>
           </div>
-          <p className="mt-3 text-sm text-ink/55">
+          <p className="mt-3 text-sm text-ink-soft">
             {exam ? `${exam.title} • ${selectedParts.length} part • ${questionCount} câu` : 'Chưa chọn đề'}
             {wholeExam ? ' • cả bộ đề' : ''}
           </p>
           {wholeExam ? (
-            <p className="mt-1 text-sm text-ink/55">Khi mọi học viên nộp xong hoặc hết giờ, mở Kiểm tra bài làm để tải báo cáo Excel.</p>
+            <p className="mt-1 text-sm text-ink-soft">Khi mọi học viên nộp xong hoặc hết giờ, mở Kiểm tra bài làm để tải báo cáo Excel.</p>
           ) : null}
           {listening ? (
             <div className="mt-4">
@@ -251,13 +272,13 @@ export function TeacherAssignmentsPage() {
                     checked={picked.includes(u.id)}
                     onChange={(e) => setPicked((prev) => (e.target.checked ? [...prev, u.id] : prev.filter((id) => id !== u.id)))}
                   />
-                  {u.fullName} <span className="text-ink/45">{u.studentCode}</span>
+                  {u.fullName} <span className="text-ink-soft">{u.studentCode}</span>
                 </label>
               ))}
             </div>
           ) : null}
           {formError ? (
-            <p className="mt-3 rounded-xl bg-[#f8dcd8] px-3 py-2 text-sm text-coral" role="alert">
+            <p className="mt-3 rounded-xl border border-danger/25 bg-danger-soft px-3 py-2 text-sm text-danger" role="alert">
               {formError}
             </p>
           ) : null}
@@ -269,18 +290,28 @@ export function TeacherAssignmentsPage() {
 
       <section>
         <h2 className="serif text-2xl">Bài đã giao ({assignments.data?.length ?? 0})</h2>
-        {assignments.isPending ? <p className="mt-3 text-sm text-ink/55">Đang tải…</p> : null}
+        {assignments.isPending ? (
+          <div className="mt-3 grid gap-3 animate-pulse" aria-busy="true" aria-label="Đang tải bài đã giao">
+            <div className="h-28 rounded-2xl bg-paper-2" />
+            <div className="h-28 rounded-2xl bg-paper-2" />
+          </div>
+        ) : null}
+        {!assignments.isPending && (assignments.data?.length ?? 0) === 0 ? (
+          <Card className="mt-3 p-6 text-center text-sm text-ink-soft">Chưa có bài tập nào được giao.</Card>
+        ) : null}
         <div className="mt-3 grid gap-3">
           {(assignments.data ?? []).map((a) => (
             <Card key={a.id} className="p-5">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <Badge tone={a.status === 'PUBLISHED' ? 'olive' : a.status === 'CLOSED' ? 'paper' : 'warn'}>{ASSIGNMENT_LIFECYCLE_LABEL[a.status]}</Badge>
-                  {a.wholeExam ? <Badge tone="gold">Cả bộ đề</Badge> : null}
-                  {a.fillBlank ? <Badge tone="gold">Điền từ</Badge> : null}
-                  {a.fillBlank && a.inBank ? <Badge tone="olive">Đã vào bộ đề</Badge> : null}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Badge tone={a.status === 'PUBLISHED' ? 'olive' : a.status === 'CLOSED' ? 'paper' : 'warn'}>{ASSIGNMENT_LIFECYCLE_LABEL[a.status]}</Badge>
+                    {a.wholeExam ? <Badge tone="gold">Cả bộ đề</Badge> : null}
+                    {a.fillBlank ? <Badge tone="gold">Điền từ</Badge> : null}
+                    {a.fillBlank && a.inBank ? <Badge tone="olive">Đã vào bộ đề</Badge> : null}
+                  </div>
                   <h3 className="mt-2 font-semibold">{a.title}</h3>
-                  <p className="text-sm text-ink/55">
+                  <p className="text-sm text-ink-soft">
                     {a.examTitle} • {a.parts.map((p) => partName(p.code).split(' — ')[0]).join(', ')} • {a.submittedCount}/{a.studentCount} đã nộp
                     {a.dueAt ? ` • hạn ${new Date(a.dueAt).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' })}` : ''}
                   </p>
@@ -291,7 +322,14 @@ export function TeacherAssignmentsPage() {
                   </Button>
                   {canManage && a.fillBlank && !a.inBank ? <SaveToBankButton id={a.id} /> : null}
                   {canManage && a.status === 'PUBLISHED' ? (
-                    <Button variant="paper" disabled={close.isPending} onClick={() => void close.mutateAsync(a.id).catch(() => undefined)}>
+                    <Button
+                      variant="paper"
+                      disabled={close.isPending}
+                      onClick={() => {
+                        setCloseError(null)
+                        setConfirmClose(a)
+                      }}
+                    >
                       Đóng bài
                     </Button>
                   ) : null}
@@ -304,6 +342,42 @@ export function TeacherAssignmentsPage() {
       </section>
 
       {checkingId ? <AssignmentCheckModal assignmentId={checkingId} onClose={() => setCheckingId(null)} /> : null}
+      {confirmClose ? (
+        <Modal
+          title="Đóng bài tập?"
+          dismissible={!close.isPending}
+          onClose={() => !close.isPending && setConfirmClose(null)}
+        >
+          <p className="text-sm text-ink-soft">
+            Học viên chưa nộp <strong className="text-ink">{confirmClose.title}</strong> sẽ không thể làm tiếp hoặc nộp mới sau khi đóng. Bài đã nộp vẫn được giữ nguyên.
+          </p>
+          {closeError ? (
+            <p className="mt-3 rounded-xl border border-danger/25 bg-danger-soft px-3 py-2 text-sm text-danger" role="alert">
+              {closeError}
+            </p>
+          ) : null}
+          <div className="mt-5 flex justify-end gap-2">
+            <Button type="button" variant="paper" disabled={close.isPending} onClick={() => setConfirmClose(null)}>
+              Hủy
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              disabled={close.isPending}
+              onClick={() => {
+                const target = confirmClose
+                setCloseError(null)
+                void close.mutateAsync(target.id).then(
+                  () => setConfirmClose(null),
+                  (err: unknown) => setCloseError(err instanceof ApiError ? err.message : 'Không đóng được bài tập.'),
+                )
+              }}
+            >
+              {close.isPending ? 'Đang đóng…' : 'Đóng bài'}
+            </Button>
+          </div>
+        </Modal>
+      ) : null}
     </div>
   )
 }
@@ -343,24 +417,28 @@ function AssignmentCheckModal({ assignmentId, onClose }: { assignmentId: string;
 
   return (
     <Modal wide title={q.data?.title ?? 'Bài làm học viên'} onClose={onClose}>
-      {q.isPending ? <p className="text-sm text-ink/55">Đang tải danh sách…</p> : null}
-      {q.error ? <p className="text-sm text-coral">Không tải được danh sách bài làm.</p> : null}
+      {q.isPending ? <p className="text-sm text-ink-soft">Đang tải danh sách…</p> : null}
+      {q.error ? (
+        <p className="rounded-xl border border-danger/25 bg-danger-soft px-3 py-2 text-sm text-danger" role="alert">
+          Không tải được danh sách bài làm.
+        </p>
+      ) : null}
       {q.data ? (
         <>
-          <p className="text-sm text-ink/60">
+          <p className="text-sm text-ink-soft">
             {q.data.examTitle} · {done}/{students.length} học viên đã nộp
           </p>
           {students.length === 0 ? (
-            <p className="mt-3 text-sm text-ink/55">Chưa giao cho học viên nào.</p>
+            <p className="mt-3 text-sm text-ink-soft">Chưa giao cho học viên nào.</p>
           ) : (
             <ul className="mt-4 max-h-[60vh] space-y-2 overflow-y-auto">
               {students.map((s) => (
-                <li key={s.studentId} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-gold/25 bg-white px-3 py-2.5">
+                <li key={s.studentId} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-gold/25 bg-cream px-3 py-2.5">
                   <div>
                     <p className="font-medium">
-                      {s.fullName} <span className="text-xs font-normal text-ink/45">{s.studentCode}</span>
+                      {s.fullName} <span className="text-xs font-normal text-ink-soft">{s.studentCode}</span>
                     </p>
-                    <p className="text-sm text-ink/60">{scoreLabel(s)}</p>
+                    <p className="text-sm text-ink-soft">{scoreLabel(s)}</p>
                   </div>
                   <div className="flex items-center gap-2">
                     <Badge tone={STATUS_TONE[s.status]}>{STATUS_LABEL[s.status]}</Badge>
@@ -381,19 +459,19 @@ function AssignmentCheckModal({ assignmentId, onClose }: { assignmentId: string;
                 {exporting ? 'Đang xuất…' : ready ? 'Tải báo cáo Excel' : `Còn ${pending} học viên chưa nộp`}
               </Button>
               {exportError ? (
-                <p className="mt-2 text-sm text-coral" role="alert">
+                <p className="mt-2 rounded-xl border border-danger/25 bg-danger-soft px-3 py-2 text-sm text-danger" role="alert">
                   {exportError}
                 </p>
               ) : null}
             </div>
           ) : null}
-          <div className="mt-5 flex justify-end">
-            <Button type="button" variant="paper" onClick={onClose}>
-              Đóng
-            </Button>
-          </div>
         </>
       ) : null}
+      <div className="mt-5 flex justify-end">
+        <Button type="button" variant="paper" onClick={onClose}>
+          Đóng
+        </Button>
+      </div>
     </Modal>
   )
 }
@@ -414,7 +492,11 @@ function SaveToBankButton({ id }: { id: string }) {
       >
         {save.isPending ? 'Đang lưu…' : 'Lưu vào bộ đề'}
       </Button>
-      {note ? <p className="mt-1 text-xs text-coral">{note}</p> : null}
+      {note ? (
+        <p className="mt-2 rounded-xl border border-danger/25 bg-danger-soft px-3 py-2 text-xs text-danger" role="alert">
+          {note}
+        </p>
+      ) : null}
       <CornerNotice notice={notice} />
     </div>
   )
@@ -450,7 +532,7 @@ function AssignmentFiles({ assignment, canManage }: { assignment: AssignmentDto;
 
   return (
     <div className="mt-4 border-t border-ink/8 pt-3">
-      <p className="text-xs text-ink/55">
+      <p className="text-xs text-ink-soft">
         {listening ? (assignment.hasAudio ? 'Đã có file nghe. ' : 'Chưa có file nghe. ') : ''}
         {assignment.imageCount > 0 ? `${assignment.imageCount} ảnh đề.` : 'Chưa có ảnh đề.'} Học viên thấy các file này khi làm bài.
       </p>
@@ -477,7 +559,7 @@ function AssignmentFiles({ assignment, canManage }: { assignment: AssignmentDto;
         />
       </div> : null}
       {note ? (
-        <p className="mt-2 text-sm text-coral" role="alert">
+        <p className="mt-2 rounded-xl border border-danger/25 bg-danger-soft px-3 py-2 text-sm text-danger" role="alert">
           {note}
         </p>
       ) : null}
@@ -502,15 +584,24 @@ function ExamPick({
   onWhole: () => void
 }) {
   return (
-    <div className={`rounded-2xl border p-4 ${selected ? 'border-gold-deep bg-teal-soft/40' : 'border-gold/30 bg-white'}`}>
-      <button type="button" className="w-full text-left" onClick={() => onSelect(exam.id)}>
+    <div className={`rounded-2xl border p-4 ${selected ? 'border-gold-deep bg-teal-soft/40' : 'border-gold/30 bg-cream'}`}>
+      <button
+        type="button"
+        aria-pressed={selected}
+        className="min-h-10 w-full rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50"
+        onClick={() => onSelect(exam.id)}
+      >
         <p className="font-semibold">{exam.title}</p>
-        <p className="text-xs text-ink/50">
+        <p className="text-xs text-ink-soft">
           {exam.code} • {exam.totalQuestions} câu
         </p>
       </button>
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <button type="button" className="rounded-full bg-navy px-3 py-1.5 text-xs font-semibold text-white" onClick={onWhole}>
+        <button
+          type="button"
+          className="min-h-10 rounded-full bg-button px-3 py-1.5 text-xs font-semibold text-button-ink transition hover:bg-button-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50"
+          onClick={onWhole}
+        >
           Giao cả bộ đề
         </button>
         {exam.parts.map((p) => {
@@ -519,7 +610,8 @@ function ExamPick({
             <button
               key={p.code}
               type="button"
-              className={`rounded-full px-3 py-1.5 text-xs font-semibold ${on ? 'bg-button text-button-ink' : 'bg-paper-2 text-ink/70'}`}
+              aria-pressed={on}
+              className={`min-h-10 rounded-full px-3 py-1.5 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50 ${on ? 'bg-button text-button-ink' : 'bg-paper-2 text-ink-soft'}`}
               onClick={() => {
                 if (!selected) {
                   onSelect(exam.id)

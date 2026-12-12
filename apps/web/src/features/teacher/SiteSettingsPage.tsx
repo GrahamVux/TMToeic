@@ -1,17 +1,22 @@
 import { useAuth } from '@/app/AuthContext'
 import { Button } from '@/components/ui/Button'
 import { CornerNotice, flashNotice, type CornerNoticeState } from '@/components/ui/CornerNotice'
+import { DarkModeSwitch } from '@/components/ui/DarkModeSwitch'
+import { FilePick } from '@/components/ui/FilePick'
 import { Badge, Card, Input } from '@/components/ui/Primitives'
+import { PageLoading } from '@/components/ui/LoadingScreen'
+import { QueryErrorRedirect } from '@/features/errors/ErrorPages'
 import { SkyBackdrop } from '@/features/site/SkyBackdrop'
+import { ThemeBackdrop } from '@/features/site/ThemeBackdrop'
 import { skyClockLabel } from '@/features/site/sky'
-import { applySiteTheme, buttonColors, useSiteSettings, useUpdateSiteSettings } from '@/features/site/site.queries'
-import { useSite } from '@/features/site/SiteSettingsProvider'
+import { buttonColors, useSiteSettings, useUpdateSiteSettings } from '@/features/site/site.queries'
+import { useColorMode, useRawSite, useThemePreview } from '@/features/site/SiteSettingsProvider'
 import { cn } from '@/lib/cn'
-import { DEFAULT_SITE_THEME, type SiteThemeDto, type UpdateSiteSettingsInput } from '@toeic/shared'
+import { DEFAULT_SITE_THEME, resolveThemePreset, THEME_PRESETS, type SiteThemeDto, type ThemePresetId, type UpdateSiteSettingsInput } from '@toeic/shared'
 import { useEffect, useRef, useState } from 'react'
 
-const field = 'mt-1 h-10 w-full rounded-xl border border-gold/40 bg-white px-3 text-sm outline-none focus:border-button focus:ring-2 focus:ring-button/30'
-const area = 'mt-1 min-h-24 w-full rounded-xl border border-gold/40 bg-white px-3 py-2 text-sm outline-none focus:border-button focus:ring-2 focus:ring-button/30'
+const field = 'mt-1 h-10 w-full rounded-xl border border-gold/40 bg-cream px-3 text-sm outline-none focus:border-button focus:ring-2 focus:ring-button/30'
+const area = 'mt-1 min-h-24 w-full rounded-xl border border-gold/40 bg-cream px-3 py-2 text-sm outline-none focus:border-button focus:ring-2 focus:ring-button/30'
 
 type Section = 'honor' | 'brand' | 'login' | 'contact' | 'theme'
 
@@ -20,7 +25,7 @@ const SECTION_KEYS: Record<Section, (keyof UpdateSiteSettingsInput)[]> = {
   brand: ['brandName', 'slogan', 'logoUrl', 'faviconUrl'],
   login: ['loginHeadline', 'loginIntro'],
   contact: ['phone', 'hours', 'address', 'footerAbout', 'supportHeading', 'supportDetail', 'channelHeading', 'channelDetail', 'legalNote', 'copyright'],
-  theme: ['theme', 'backgroundMode'],
+  theme: ['theme', 'backgroundMode', 'themePreset', 'studentAllowedThemes'],
 }
 
 const SAVED: Record<Section, string> = {
@@ -43,13 +48,17 @@ function readImage(file: File) {
 export function SiteSettingsPage() {
   const { user } = useAuth()
   const remote = useSiteSettings()
-  const site = useSite()
+  const site = useRawSite()
+  const { colorMode, toggleColorMode } = useColorMode()
+  const setThemePreview = useThemePreview()
   const save = useUpdateSiteSettings()
   const [form, setForm] = useState<UpdateSiteSettingsInput>({})
   const [notice, setNotice] = useState<CornerNoticeState | null>(null)
   const [saving, setSaving] = useState<Section | null>(null)
   const [err, setErr] = useState<{ section: Section; text: string } | null>(null)
   const loaded = useRef(false)
+
+  useEffect(() => () => setThemePreview(null), [setThemePreview])
 
   useEffect(() => {
     if (!remote.data || loaded.current) return
@@ -71,6 +80,8 @@ export function SiteSettingsPage() {
       copyright: remote.data.copyright,
       theme: { ...remote.data.theme },
       backgroundMode: remote.data.backgroundMode,
+      themePreset: remote.data.themePreset,
+      studentAllowedThemes: [...remote.data.studentAllowedThemes],
       honorBoardEnabled: remote.data.honorBoardEnabled,
     })
   }, [remote.data])
@@ -79,10 +90,13 @@ export function SiteSettingsPage() {
     return (
       <Card className="p-6">
         <h1 className="serif text-2xl">Cài đặt giao diện</h1>
-        <p className="mt-2 text-sm text-ink/60">Chỉ quản trị viên mới được đổi logo, khẩu hiệu, footer và màu theme.</p>
+        <p className="mt-2 text-sm text-ink-soft">Chỉ quản trị viên mới được đổi logo, khẩu hiệu, footer và màu theme.</p>
       </Card>
     )
   }
+
+  if (remote.isPending && !remote.data) return <PageLoading message="Đang tải cài đặt…" />
+  if (remote.error && !remote.data) return <QueryErrorRedirect error={remote.error} />
 
   function set<K extends keyof UpdateSiteSettingsInput>(key: K, value: UpdateSiteSettingsInput[K]) {
     setForm((f) => ({ ...f, [key]: value }))
@@ -108,8 +122,8 @@ export function SiteSettingsPage() {
     setErr(null)
     setSaving(section)
     try {
-      const next = await save.mutateAsync(patch)
-      applySiteTheme(next)
+      await save.mutateAsync(patch)
+      if (section === 'theme') setThemePreview(null)
       setNotice(flashNotice(SAVED[section]))
     } catch {
       setErr({ section, text: 'Không lưu được. Kiểm tra ảnh (định dạng/kích thước) và các ô bắt buộc.' })
@@ -121,20 +135,40 @@ export function SiteSettingsPage() {
   const previewLogo = (form.logoUrl === undefined ? site.logoUrl : form.logoUrl) || '/logo.png'
   const theme = form.theme ?? site.theme
   const backgroundMode = form.backgroundMode ?? site.backgroundMode
-  const buttonLook = buttonColors(theme.button ?? DEFAULT_SITE_THEME.button!)
+  const themePreset = (form.themePreset ?? site.themePreset ?? 'classic') as ThemePresetId
+  const studentAllowedThemes = (form.studentAllowedThemes ?? site.studentAllowedThemes) as ThemePresetId[]
+  const resolvedPreset = resolveThemePreset(themePreset)
+  const buttonLook = buttonColors(
+    backgroundMode === 'gradient'
+      ? colorMode === 'dark'
+        ? resolvedPreset.darkAccent
+        : resolvedPreset.lightAccent
+      : (theme.button ?? DEFAULT_SITE_THEME.button!),
+  )
 
-  function paintTheme(next: SiteThemeDto) {
-    set('theme', next)
-    applySiteTheme({ ...site, theme: next, backgroundMode })
+  function toggleAllowedTheme(id: ThemePresetId) {
+    setForm((f) => {
+      const current = (f.studentAllowedThemes ?? site.studentAllowedThemes) as ThemePresetId[]
+      const exists = current.includes(id)
+      return {
+        ...f,
+        studentAllowedThemes: exists ? current.filter((item) => item !== id) : [...current, id],
+      }
+    })
+  }
+
+  function paintTheme(next: SiteThemeDto, nextBg = backgroundMode, nextPreset = themePreset) {
+    if (next !== theme) set('theme', next)
+    setThemePreview({ theme: next, backgroundMode: nextBg, themePreset: nextPreset })
   }
 
   return (
     <div className="space-y-6">
       <CornerNotice notice={notice} />
       <header>
-        <p className="text-xs tracking-[0.18em] text-gold-deep uppercase">Cài đặt cổng học</p>
-        <h1 className="serif mt-2 text-3xl sm:text-4xl">Logo, khẩu hiệu, footer & màu theme</h1>
-        <p className="mt-2 text-sm text-ink/60">Thay đổi được lưu vào hệ thống và hiện ngay trên trang học viên, không cần sửa database.</p>
+        <p className="text-xs font-semibold tracking-[0.06em] text-gold-deep uppercase">Cài đặt cổng học</p>
+        <h1 className="serif mt-2 text-3xl font-bold sm:text-4xl">Logo, khẩu hiệu, footer & màu theme</h1>
+        <p className="mt-2 text-sm text-ink-soft">Thay đổi được lưu vào hệ thống và hiện ngay trên trang học viên, không cần sửa database.</p>
       </header>
 
       <Card className="p-6">
@@ -147,7 +181,7 @@ export function SiteSettingsPage() {
           />
           Hiện bảng vinh danh năm trên trang học viên
         </label>
-        <p className="mt-2 text-xs text-ink/55">Tắt thì cả hai bảng (trong lớp và trong trung tâm) biến mất, kể cả hạng EXP.</p>
+        <p className="mt-2 text-xs text-ink-soft">Tắt thì cả hai bảng (trong lớp và trong trung tâm) biến mất, kể cả hạng EXP.</p>
         <SectionSave section="honor" saving={saving} error={err} onSave={saveSection} />
       </Card>
 
@@ -163,33 +197,41 @@ export function SiteSettingsPage() {
             <Input className={field} value={form.slogan ?? ''} onChange={(e) => set('slogan', e.target.value)} />
           </label>
         </div>
-        <div className="mt-4 grid gap-4 sm:grid-cols-2">
-          <div>
-            <p className="text-sm font-medium">Logo</p>
-            <div className="mt-2 flex items-center gap-3">
-              <img src={previewLogo} alt="" className="size-14 rounded-full bg-white object-contain shadow" />
-              <label className="inline-flex cursor-pointer rounded-full bg-paper-2 px-3 py-2 text-sm font-semibold">
-                Chọn ảnh
-                <input className="hidden" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml,.ico" onChange={(e) => void onFile('logoUrl', e.target.files?.[0])} />
-              </label>
+        <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-flow-col sm:grid-cols-2 sm:grid-rows-[auto_auto] sm:gap-x-4 sm:gap-y-2">
+          <div className="contents">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <img src={previewLogo} alt="" className="size-11 rounded-full bg-cream object-contain shadow" />
+                <p className="text-sm font-medium">Logo thương hiệu</p>
+              </div>
               {form.logoUrl || site.logoUrl ? (
                 <Button variant="ghost" type="button" onClick={() => set('logoUrl', null)}>
                   Dùng logo mặc định
                 </Button>
               ) : null}
             </div>
+            <FilePick
+              label="Chọn hoặc kéo thả logo"
+              accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml,.ico"
+              hint="PNG, JPEG, WEBP, GIF, SVG hoặc ICO dưới 1.5MB"
+              onFiles={(files) => void onFile('logoUrl', files[0])}
+            />
           </div>
-          <div>
-            <p className="text-sm font-medium">Favicon (icon tab trình duyệt)</p>
-            <label className="mt-2 inline-flex cursor-pointer rounded-full bg-paper-2 px-3 py-2 text-sm font-semibold">
-              Chọn icon
-              <input className="hidden" type="file" accept="image/png,image/x-icon,image/vnd.microsoft.icon,image/jpeg,image/webp,.ico" onChange={(e) => void onFile('faviconUrl', e.target.files?.[0])} />
-            </label>
-            {form.faviconUrl || site.faviconUrl ? (
-              <Button className="ml-2" variant="ghost" type="button" onClick={() => set('faviconUrl', null)}>
-                Xóa
-              </Button>
-            ) : null}
+          <div className="contents">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-sm font-medium">Favicon (icon tab trình duyệt)</p>
+              {form.faviconUrl || site.faviconUrl ? (
+                <Button variant="ghost" type="button" onClick={() => set('faviconUrl', null)}>
+                  Xóa
+                </Button>
+              ) : null}
+            </div>
+            <FilePick
+              label="Chọn hoặc kéo thả favicon"
+              accept="image/png,image/x-icon,image/vnd.microsoft.icon,image/jpeg,image/webp,.ico"
+              hint="PNG hoặc ICO kích thước nhỏ dưới 1.5MB"
+              onFiles={(files) => void onFile('faviconUrl', files[0])}
+            />
           </div>
         </div>
         <SectionSave section="brand" saving={saving} error={err} onSave={saveSection} />
@@ -260,30 +302,207 @@ export function SiteSettingsPage() {
       </Card>
 
       <Card className="p-6">
-        <h2 className="serif text-2xl">Màu theme</h2>
-        <p className="mt-1 text-sm text-ink/55">Màu chủ đạo áp dụng liên kết, banner và thanh tiến độ. Màu nút áp dụng nút chính, mục đang chọn và điểm nhấn.</p>
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0 flex-1">
+            <h2 className="serif text-2xl font-bold">Theme Background theo Chủ đề (Mùa & Lễ hội)</h2>
+            <p className="mt-1 text-sm text-ink-soft">
+              {backgroundMode === 'sky'
+                ? 'Bầu trời theo giờ Việt Nam giữ một chế độ sáng cố định. Nút Sáng/Tối được ẩn trên toàn trang.'
+                : backgroundMode === 'gradient'
+                  ? 'Hình nền theo chủ đề chỉ hiện ở màn hình đăng nhập và lúc đang mở cổng. Sau khi đăng nhập, nền trở lại màu cố định. Nút Sáng/Tối vẫn đổi màu trang.'
+                  : 'Nền trang giữ màu chuẩn học thuật sạch sẽ, họa tiết khung viền nhẹ chỉ nằm ở hai lề màn hình. Học viên có nút Sáng/Tối riêng trên Header.'}
+            </p>
+          </div>
+          {backgroundMode === 'sky' ? null : (
+            <div className="flex shrink-0 items-center gap-2.5 self-start sm:self-center">
+              <span className="whitespace-nowrap text-xs font-semibold text-ink-soft">Chế độ xem</span>
+              <DarkModeSwitch
+                variant="labeled"
+                checked={colorMode === 'dark'}
+                onToggle={toggleColorMode}
+                themeOverride={{ backgroundMode, themePreset, primaryHex: theme.primary, buttonHex: theme.button }}
+              />
+            </div>
+          )}
+        </div>
+
         <div className="mt-4 flex flex-wrap gap-2">
-          {([['fixed', 'Màu cố định'], ['sky', 'Theo thời gian']] as const).map(([id, label]) => (
+          {(
+            [
+              ['gradient', 'Background theo Chủ đề'],
+              ['sky', 'Bầu trời theo giờ VN'],
+              ['fixed', 'Màu đơn sắc cố định'],
+            ] as const
+          ).map(([id, label]) => (
             <button
               key={id}
               type="button"
-              onClick={() => set('backgroundMode', id)}
-              className={cn('rounded-full px-4 py-2 text-sm font-semibold', backgroundMode === id ? 'bg-button text-button-ink' : 'bg-paper-2 text-ink/70')}
+              aria-pressed={backgroundMode === id}
+              onClick={() => {
+                set('backgroundMode', id)
+                paintTheme(theme, id, themePreset)
+              }}
+              className={cn(
+                'min-h-10 rounded-full px-4 py-2 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50',
+                backgroundMode === id ? 'bg-button text-button-ink' : 'bg-paper-2 text-ink-soft',
+              )}
             >
               {label}
             </button>
           ))}
         </div>
-        <p className="mt-3 text-sm text-ink/60">
-          {backgroundMode === 'sky'
-            ? `Mặt trời đi sát mép trái, mặt trăng đi sát mép phải, đối nhau theo giờ Việt Nam, hiện ${skyClockLabel()}. Nửa trái là nắng vàng nhẹ, nửa phải là ánh trăng.`
-            : 'Toàn trang dùng một màu nền. Đổi màu ở ô Màu nền cố định.'}
+
+        <p className="mt-3 text-sm text-ink-soft">
+          {backgroundMode === 'gradient'
+            ? `Đang chọn: ${THEME_PRESETS.find((p) => p.id === themePreset)?.label ?? 'Xanh Học Thuật Chuẩn'}${themePreset === 'auto' ? ` (Hôm nay đang áp dụng: ${resolvedPreset.label})` : ''}. Gạt nút Sáng/Tối để đổi màu trang; cảnh minh họa chỉ ở màn đăng nhập.`
+            : backgroundMode === 'sky'
+              ? `Mặt trời đi sát mép trái, mặt trăng đi sát mép phải, đối nhau theo giờ Việt Nam, hiện ${skyClockLabel()}.`
+              : 'Toàn trang dùng một màu nền cố định (tự chuyển nền tối khi người dùng gạt sang Dark Mode).'}
         </p>
-        <div className="relative mt-3 h-64 overflow-hidden rounded-2xl border border-gold/30">
-          {backgroundMode === 'sky' ? <SkyBackdrop embedded /> : <div className="absolute inset-0" style={{ background: theme.paper }} />}
+
+        <div className="relative mt-3 h-56 overflow-hidden rounded-2xl border border-gold/30 shadow-inner">
+          {backgroundMode === 'sky' ? (
+            <SkyBackdrop embedded />
+          ) : backgroundMode === 'gradient' ? (
+            <div className="absolute inset-0 flex items-center justify-center p-6">
+              <ThemeBackdrop embedded presetOverride={themePreset} />
+              <div className="relative z-10 rounded-2xl border border-gold/35 bg-cream px-6 py-4 text-center shadow-sm backdrop-blur-md">
+                <p className="text-2xl">{resolvedPreset.emoji}</p>
+                <p className="serif mt-1 text-lg text-ink">{resolvedPreset.label}</p>
+                <p className="text-xs text-ink-soft">{resolvedPreset.subtitle}</p>
+              </div>
+            </div>
+          ) : (
+            <div className="absolute inset-0" style={{ background: colorMode === 'dark' ? 'var(--color-paper)' : theme.paper }} />
+          )}
         </div>
+
+        {backgroundMode === 'gradient' ? (
+          <div className="mt-5 space-y-4">
+            {(
+              [
+                ['general', 'Chế độ chung'],
+                ['season', '4 Mùa trong năm'],
+                ['holiday', 'Ngày lễ & Sự kiện (Tết, 30/4, 2/9, Trung Thu, Halloween, Giáng Sinh)'],
+              ] as const
+            ).map(([groupId, groupLabel]) => (
+              <div key={groupId}>
+                <p className="mb-2 text-xs font-bold tracking-[0.06em] text-gold-deep uppercase">{groupLabel}</p>
+                <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                  {THEME_PRESETS.filter((p) => p.group === groupId).map((preset) => {
+                    const selected = themePreset === preset.id
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => {
+                          set('themePreset', preset.id)
+                          paintTheme(theme, 'gradient', preset.id)
+                        }}
+                        className={cn(
+                          'flex min-h-10 items-center gap-3 rounded-2xl border p-2.5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50',
+                          selected ? 'border-button bg-button-soft ring-2 ring-button/35' : 'border-gold/35 bg-paper hover:border-gold-deep/60',
+                        )}
+                      >
+                        <span className="relative h-12 w-16 shrink-0 overflow-hidden rounded-xl border border-ink/15 shadow-xs">
+                          <ThemeBackdrop embedded presetOverride={preset.id} />
+                          <span className="absolute right-1 bottom-0.5 text-sm drop-shadow">{preset.emoji}</span>
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block truncate text-sm font-semibold text-ink">{preset.label}</span>
+                          <span className="block truncate text-xs text-ink-soft">{preset.subtitle}</span>
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : null}
+
+        <div className="mt-6 border-t border-gold/25 pt-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-base font-semibold text-ink">Cho phép học viên tự chọn Theme</h3>
+              <p className="mt-0.5 text-xs text-ink-soft">
+                Tick các chủ đề bạn muốn mở trong mục Cài đặt cá nhân của học viên ({studentAllowedThemes.length}/{THEME_PRESETS.length} chủ đề đang mở). Học viên vẫn giữ lựa chọn nếu được phép, và tự về mặc định của lớp nếu bị bỏ tick.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="paper"
+                className="px-3 py-1.5 text-xs"
+                onClick={() => set('studentAllowedThemes', THEME_PRESETS.map((p) => p.id))}
+              >
+                Chọn tất cả
+              </Button>
+              <Button
+                type="button"
+                variant="paper"
+                className="px-3 py-1.5 text-xs"
+                onClick={() => set('studentAllowedThemes', [])}
+              >
+                Khóa tất cả
+              </Button>
+            </div>
+          </div>
+
+          <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {THEME_PRESETS.map((preset) => {
+              const checked = studentAllowedThemes.includes(preset.id)
+              return (
+                <label
+                  key={preset.id}
+                  className={cn(
+                    'flex cursor-pointer items-center gap-3 rounded-2xl border p-2.5 text-left transition',
+                    checked ? 'border-button bg-button-soft/75' : 'border-gold/25 bg-paper/75 opacity-75 hover:opacity-100',
+                  )}
+                >
+                  <input
+                    type="checkbox"
+                    className="size-4 shrink-0 accent-[var(--color-button)]"
+                    checked={checked}
+                    onChange={() => toggleAllowedTheme(preset.id)}
+                  />
+                  <span className="relative h-9 w-12 shrink-0 overflow-hidden rounded-lg border border-ink/15">
+                    <ThemeBackdrop embedded presetOverride={preset.id} />
+                    <span className="absolute right-0.5 bottom-0 text-xs drop-shadow">{preset.emoji}</span>
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-xs font-semibold text-ink">{preset.label}</span>
+                    <span className="block truncate text-[10px] text-ink-soft">{checked ? 'Học viên được chọn' : 'Đã khóa với học viên'}</span>
+                  </span>
+                </label>
+              )
+            })}
+          </div>
+        </div>
+
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-gold/25 pt-5">
+          <div>
+            <p className="text-sm font-semibold text-ink">Bảng màu mặc định: Academic Navy &amp; Đỏ Đô</p>
+            <p className="text-xs text-ink-soft">Chủ đạo {DEFAULT_SITE_THEME.primary} • Nhấn {DEFAULT_SITE_THEME.primarySoft} • Nền {DEFAULT_SITE_THEME.paper} • Điểm nhấn Đỏ Đô #d9232e</p>
+          </div>
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={
+              theme.primary.toLowerCase() === DEFAULT_SITE_THEME.primary &&
+              theme.primarySoft.toLowerCase() === DEFAULT_SITE_THEME.primarySoft &&
+              theme.paper.toLowerCase() === DEFAULT_SITE_THEME.paper &&
+              (theme.button ?? DEFAULT_SITE_THEME.button!).toLowerCase() === DEFAULT_SITE_THEME.button!
+            }
+            onClick={() => paintTheme({ ...DEFAULT_SITE_THEME })}
+          >
+            Khôi phục màu chuẩn Navy
+          </Button>
+        </div>
+
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
-          <ColorField label="Màu chủ đạo" value={theme.primary} onChange={(primary) => paintTheme({ ...theme, primary })} />
+          <ColorField label="Màu chủ đạo (Fixed/Sky)" value={theme.primary} onChange={(primary) => paintTheme({ ...theme, primary })} />
           <ColorField label="Màu nhấn nhạt" value={theme.primarySoft} onChange={(primarySoft) => paintTheme({ ...theme, primarySoft })} />
           <ColorField label="Màu nền cố định" value={theme.paper} onChange={(paper) => paintTheme({ ...theme, paper })} />
           <ColorField label="Màu nút chính" value={theme.button ?? DEFAULT_SITE_THEME.button!} onChange={(button) => paintTheme({ ...theme, button })} />
@@ -291,7 +510,8 @@ export function SiteSettingsPage() {
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <Badge>Xem thử</Badge>
           <span className="rounded-full px-3 py-1 text-xs font-semibold" style={{ background: buttonLook.background, color: buttonLook.ink }}>Nút chính</span>
-          <span className="rounded-full bg-teal-soft px-3 py-1 text-xs font-semibold text-gold-deep">Nhấn nhạt</span>
+          <span className="rounded-full bg-crimson-soft px-3 py-1 text-xs font-semibold text-crimson">Điểm nhấn Đỏ Đô</span>
+          <span className="rounded-full bg-teal-soft px-3 py-1 text-xs font-semibold text-navy">Nhấn nhạt</span>
         </div>
         <SectionSave section="theme" saving={saving} error={err} onSave={saveSection} />
       </Card>
@@ -316,7 +536,7 @@ function SectionSave({
         {saving === section ? 'Đang lưu…' : 'Lưu'}
       </Button>
       {error?.section === section ? (
-        <p className="text-sm text-coral" role="alert">
+        <p className="rounded-xl border border-danger/25 bg-danger-soft px-3 py-2 text-sm text-danger" role="alert">
           {error.text}
         </p>
       ) : null}
@@ -329,7 +549,7 @@ function ColorField({ label, value, onChange }: { label: string; value: string; 
     <label className="text-sm font-medium">
       {label}
       <span className="mt-1 flex items-center gap-2">
-        <input className="h-10 w-14 cursor-pointer rounded-lg border border-gold/40 bg-white" type="color" value={value} onChange={(e) => onChange(e.target.value)} />
+        <input className="h-10 w-14 cursor-pointer rounded-lg border border-gold/40 bg-cream" type="color" value={value} onChange={(e) => onChange(e.target.value)} />
         <Input className={cn(field, 'font-mono')} value={value} onChange={(e) => onChange(e.target.value)} />
       </span>
     </label>

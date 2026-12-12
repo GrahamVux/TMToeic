@@ -1,6 +1,6 @@
 import { api } from '@/lib/api'
-import type { AttemptSummaryDto, ClassReportDto, ExamReportDto, StaffHonorDto, StudentProgressDto } from '@toeic/shared'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import type { AttemptSummaryDto, ClassReportDto, ExamAnalysisDto, ExamPartDetailDto, ExamReportDto, StaffHonorDto, StudentProgressDto } from '@toeic/shared'
+import { useQuery } from '@tanstack/react-query'
 
 export function useMyProgress() {
   return useQuery({ queryKey: ['me', 'progress'], queryFn: () => api<StudentProgressDto>('/me/progress'), refetchOnMount: 'always' })
@@ -27,16 +27,22 @@ export function useExamReport() {
   return useQuery({ queryKey: ['reports', 'exams'], queryFn: () => api<ExamReportDto>('/reports/exams'), refetchOnMount: 'always' })
 }
 
-export function useStaffHonor() {
-  return useQuery({ queryKey: ['reports', 'honor'], queryFn: () => api<StaffHonorDto>('/reports/honor'), refetchOnMount: 'always' })
+export function useExamPartDetail(examId: string, partCode: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['reports', 'exams', examId, 'parts', partCode],
+    queryFn: () => api<ExamPartDetailDto>(`/reports/exams/${examId}/parts/${encodeURIComponent(partCode)}`),
+    enabled,
+  })
 }
 
-export function useResetClassHonor() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (classId: string) => api<{ resetAt: string }>(`/classes/${classId}/honor-reset`, { method: 'POST' }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['reports', 'honor'] })
-    },
+export function useExamAnalysis(examId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['reports', 'exams', examId, 'analysis'],
+    queryFn: () => api<ExamAnalysisDto>(`/reports/exams/${examId}/analysis`),
+    enabled,
   })
+}
+
+export function useStaffHonor() {
+  return useQuery({ queryKey: ['reports', 'honor'], queryFn: () => api<StaffHonorDto>('/reports/honor'), refetchOnMount: 'always' })
 }
