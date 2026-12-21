@@ -435,10 +435,10 @@ export function PetsPage() {
             </Card>
           )}
 
-          {/* 12-Species Collection Grid */}
+          {/* Species Collection Grid */}
           <div>
             <div className="mb-3 flex items-center justify-between">
-              <h2 className="serif text-2xl font-bold">Bộ sưu tập 12 loài Pet ({data.pets.length}/12)</h2>
+              <h2 className="serif text-2xl font-bold">Bộ sưu tập {PET_SPECIES.length} loài Pet ({data.pets.length}/{PET_SPECIES.length})</h2>
             </div>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               {PET_SPECIES.map((sp) => {
