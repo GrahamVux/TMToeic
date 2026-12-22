@@ -11,14 +11,15 @@ import {
 import { describe, expect, it } from 'vitest'
 
 describe('Pet domain rules', () => {
-  it('defines 20 species (5 per rarity) with 3 growth stages each (60 3D forms)', () => {
-    expect(PET_SPECIES).toHaveLength(20)
+  it('defines 22 species with 3 growth stages each (66 3D forms)', () => {
+    expect(PET_SPECIES).toHaveLength(22)
+    const expectedCounts = { COMMON: 5, RARE: 6, EPIC: 6, LEGENDARY: 5 } as const
     for (const rarity of PET_RARITIES) {
-      expect(PET_SPECIES.filter((sp) => sp.rarity === rarity)).toHaveLength(5)
+      expect(PET_SPECIES.filter((sp) => sp.rarity === rarity)).toHaveLength(expectedCounts[rarity])
     }
     const filenames = PET_SPECIES.flatMap((sp) => sp.stages.map((st) => petModelFilename(sp.id, st.stage)))
-    expect(filenames).toHaveLength(60)
-    expect(new Set(filenames).size).toBe(60)
+    expect(filenames).toHaveLength(66)
+    expect(new Set(filenames).size).toBe(66)
   })
 
   it('levels up pets cleanly and caps at level 50', () => {

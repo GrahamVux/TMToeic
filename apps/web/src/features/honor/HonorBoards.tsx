@@ -14,7 +14,7 @@ import {
   type HonorScope,
   type StaffHonorDto,
 } from '@toeic/shared'
-import { ArrowRight, Clock, Coins, Crown, Flame, Gift, Sparkles, Trophy, Users } from 'lucide-react'
+import { ArrowRight, Clock, Coins, Crown, Flame, Sparkles, Trophy, Users } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { RankBadge } from './RankBadge'
@@ -282,7 +282,7 @@ export function HonorBentoView({
                 <Sparkles className="size-3.5" /> Đổi khung viền
               </Button>
               <Button type="button" variant="paper" className="w-full px-3 text-xs" onClick={() => onOpenWardrobe('wallet')}>
-                <Gift className="size-3.5 text-gold-deep" /> Ví điểm (Sắp mở)
+                <Coins className="size-3.5 text-warn" /> Ví điểm thưởng
               </Button>
             </div>
           </Card>

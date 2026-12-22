@@ -2,13 +2,13 @@ import { useAuth } from '@/app/AuthContext'
 import { Button } from '@/components/ui/Button'
 import { PageLoading } from '@/components/ui/LoadingScreen'
 import { Modal } from '@/components/ui/Modal'
-import { Badge, Card, Input } from '@/components/ui/Primitives'
+import { Card, Input } from '@/components/ui/Primitives'
 import { QueryErrorRedirect } from '@/features/errors/ErrorPages'
 import { useStaffHonor } from '@/features/progress/progress.queries'
 import { useStudents } from '@/features/teacher/users.queries'
 import { ApiError } from '@/lib/api'
 import {
-  PET_EGGS,
+  DEFAULT_HONOR_REWARD_CONFIG,
   PET_INVENTORY_ITEM_IDS,
   PET_SKINS,
   getFrameDef,
@@ -20,10 +20,12 @@ import {
   type PetInventoryItemId,
   type PetSkinId,
 } from '@toeic/shared'
-import { CheckCircle2, Crown, Gift, History, PlusCircle, Trophy } from 'lucide-react'
+import { CheckCircle2, Gift, History, PlusCircle } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useAdminGrantPetItem } from '@/features/pets/pets.queries'
 import { StaffHonorBoards } from './HonorBoards'
+import { HonorRewardConfigSection } from './HonorRewardConfigSection'
+import { clampRewardPoints, cloneHonorConfig } from './honor-reward-config.utils'
 import { useAdjustPoints, useEarlySettle, useUpdateHonorConfig } from './honor.queries'
 
 export function StaffHonorPage() {
@@ -51,9 +53,6 @@ export function StaffHonorPage() {
   const [petGrantReason, setPetGrantReason] = useState('')
 
   const [draftConfig, setDraftConfig] = useState<HonorRewardConfig | null>(null)
-  useEffect(() => {
-    if (data?.rewardConfig) setDraftConfig(data.rewardConfig)
-  }, [data?.rewardConfig])
 
   const [studentSearch, setStudentSearch] = useState('')
   const [selectedStudentId, setSelectedStudentId] = useState('')
@@ -77,13 +76,14 @@ export function StaffHonorPage() {
     place: 1 | 2 | 3,
     patch: Partial<{ points: number; petSkinId: PetSkinId; petEggId: PetEggId | null }>,
   ) {
+    const normalizedPatch = patch.points !== undefined ? { ...patch, points: clampRewardPoints(patch.points) } : patch
     setDraftConfig((prev) => {
       const base = prev ?? data!.rewardConfig
       return {
         ...base,
         [scope]: {
           ...base[scope],
-          [p]: base[scope][p].map((t) => (t.place === place ? { ...t, ...patch } : t)),
+          [p]: base[scope][p].map((t) => (t.place === place ? { ...t, ...normalizedPatch } : t)),
         },
       }
     })
@@ -125,6 +125,7 @@ export function StaffHonorPage() {
     setActionError('')
     try {
       await updateConfig.mutateAsync(config)
+      setDraftConfig(null)
       setNotice('Đã lưu cấu hình mức điểm thưởng Top 3.')
     } catch (err) {
       setActionError(err instanceof ApiError ? err.message : 'Không lưu được cấu hình.')
@@ -196,103 +197,15 @@ export function StaffHonorPage() {
       />
 
       {isAdmin ? (
-        <>
-          <section className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="serif text-2xl">Cấu hình mức điểm thưởng Top 3</h2>
-                <p className="text-xs text-ink-soft">Thay đổi áp dụng cho các kỳ chốt tự động và chốt sớm kế tiếp.</p>
-              </div>
-              <Button type="button" disabled={updateConfig.isPending} onClick={() => void saveConfig()}>
-                {updateConfig.isPending ? 'Đang lưu…' : 'Lưu cấu hình thưởng'}
-              </Button>
-            </div>
-
-            <div className="grid gap-6 lg:grid-cols-2">
-              {(['class', 'center'] as const).map((scope) => (
-                <Card key={scope} className="p-5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      {scope === 'center' ? <Crown className="size-5 text-warn" /> : <Trophy className="size-5 text-gold-deep" />}
-                      <h3 className="serif text-lg">{scope === 'center' ? 'Thưởng Toàn Trung Tâm' : 'Thưởng Trong Lớp'}</h3>
-                    </div>
-                    <Badge tone={scope === 'center' ? 'warn' : 'teal'}>
-                      {scope === 'center' ? 'Tuần ≥50 • Tháng ≥200 • Năm ≥1000 EXP' : 'Sàn > 0 EXP'}
-                    </Badge>
-                  </div>
-
-                  <div className="mt-4 grid gap-4 md:grid-cols-3">
-                    {(['week', 'month', 'year'] as const).map((p) => (
-                      <div key={p} className="rounded-2xl border border-gold/30 bg-paper p-3.5">
-                        <p className="text-xs font-bold text-ink uppercase">
-                          {p === 'week' ? 'Tuần (7 ngày)' : p === 'month' ? 'Tháng (Vĩnh viễn)' : 'Năm (Vĩnh viễn)'}
-                        </p>
-                        <div className="mt-3 space-y-2.5">
-                          {config[scope][p].map((tier) => (
-                            <div key={tier.place} className="space-y-1.5 rounded-xl border border-gold/25 bg-cream/60 p-2.5 text-xs">
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="truncate font-semibold text-ink">
-                                  Top {tier.place} • {getFrameDef(tier.frameId).name}
-                                </span>
-                                <span className="inline-flex shrink-0 items-center gap-1">
-                                  <input
-                                    type="number"
-                                    aria-label={`Điểm thưởng Top ${tier.place} ${scope} ${p}`}
-                                    min={0}
-                                    step={10}
-                                    value={tier.points}
-                                    onChange={(e) =>
-                                      setTierField(scope, p, tier.place, {
-                                        points: Math.max(0, Math.trunc(Number(e.target.value) || 0)),
-                                      })
-                                    }
-                                    className="h-8 w-20 rounded-lg border border-gold/45 bg-cream px-2 text-right text-xs font-bold text-ink tabular-nums outline-none focus:border-button focus:ring-2 focus:ring-button/30"
-                                  />
-                                  <span className="text-ink-soft">đ</span>
-                                </span>
-                              </div>
-                              <div className="grid grid-cols-2 gap-1.5">
-                                <select
-                                  aria-label={`Skin Pet Top ${tier.place} ${scope} ${p}`}
-                                  value={tier.petSkinId ?? 'none'}
-                                  onChange={(e) => setTierField(scope, p, tier.place, { petSkinId: e.target.value as PetSkinId })}
-                                  className="h-8 w-full rounded-lg border border-gold/35 bg-cream px-1.5 text-[11px] text-ink outline-none focus:border-button"
-                                >
-                                  {PET_SKINS.map((sk) => (
-                                    <option key={sk.id} value={sk.id}>
-                                      {sk.id === 'none' ? 'Không tặng Skin' : sk.name}
-                                    </option>
-                                  ))}
-                                </select>
-                                <select
-                                  aria-label={`Trứng Pet Top ${tier.place} ${scope} ${p}`}
-                                  value={tier.petEggId ?? ''}
-                                  onChange={(e) =>
-                                    setTierField(scope, p, tier.place, {
-                                      petEggId: e.target.value ? (e.target.value as PetEggId) : null,
-                                    })
-                                  }
-                                  className="h-8 w-full rounded-lg border border-gold/35 bg-cream px-1.5 text-[11px] text-ink outline-none focus:border-button"
-                                >
-                                  <option value="">Không tặng Trứng</option>
-                                  {PET_EGGS.map((egg) => (
-                                    <option key={egg.id} value={egg.id}>
-                                      {egg.name}
-                                    </option>
-                                  ))}
-                                </select>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </Card>
-              ))}
-            </div>
-          </section>
-        </>
+        <HonorRewardConfigSection
+          config={config}
+          savedConfig={data.rewardConfig}
+          isSaving={updateConfig.isPending}
+          onChangeTier={setTierField}
+          onResetToSaved={() => setDraftConfig(null)}
+          onResetToDefault={() => setDraftConfig(cloneHonorConfig(DEFAULT_HONOR_REWARD_CONFIG))}
+          onSave={() => void saveConfig()}
+        />
       ) : null}
 
       {canAwardStudents ? (

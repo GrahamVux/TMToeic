@@ -1,14 +1,18 @@
 import { cn } from '@/lib/cn'
 import { AccountAvatar } from '@/components/ui/AccountAvatar'
+import { useOptionalWardrobe } from '@/features/honor/WardrobeContext'
+import type { WardrobeTab } from '@/features/honor/frame-wardrobe.utils'
 import { Bell, ChevronDown, LogOut, Palette, Sparkles, Target, UserRound, type LucideIcon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
 
 export type UserMenuItem = {
-  to: string
   label: string
   icon: LucideIcon
+  to?: string
+  onSelect?: () => void
+  badge?: string
 }
 
 type Props = {
@@ -20,6 +24,7 @@ type Props = {
   settingsPath?: string
   menuItems?: UserMenuItem[]
   compactBelow?: 'sm' | 'xl'
+  onOpenWardrobe?: (tab?: WardrobeTab) => void
   onSignOut: () => void
 }
 
@@ -27,7 +32,9 @@ type Props = {
  * Menu tài khoản: mở bằng click (ổn định trên cả touch) và cũng mở khi hover.
  * Có "cầu nối" (pt-2) giữa nút và popup để con trỏ không bị mất hover khi di chuột xuống.
  */
-export function UserMenu({ name, code, subtitle, avatarUrl, avatarFrame, settingsPath = '/settings', menuItems, compactBelow = 'sm', onSignOut }: Props) {
+export function UserMenu({ name, code, subtitle, avatarUrl, avatarFrame, settingsPath = '/settings', menuItems, compactBelow = 'sm', onOpenWardrobe, onSignOut }: Props) {
+  const optionalWardrobe = useOptionalWardrobe()
+  const openWardrobe = onOpenWardrobe ?? optionalWardrobe?.openWardrobe
   const [hovered, setHovered] = useState(false)
   const [pinned, setPinned] = useState(false)
   const [isDesktop, setIsDesktop] = useState(() =>
@@ -88,7 +95,9 @@ export function UserMenu({ name, code, subtitle, avatarUrl, avatarFrame, setting
   const items: UserMenuItem[] = menuItems ?? [
     { to: settingsPath, label: 'Thông tin cá nhân', icon: UserRound },
     { to: `${settingsPath}#theme`, label: 'Giao diện & Chủ đề', icon: Palette },
-    { to: `${settingsPath}#frames`, label: 'Kho khung viền & Điểm', icon: Sparkles },
+    openWardrobe
+      ? { onSelect: () => openWardrobe('frames'), label: 'Kho khung viền & Ví điểm', icon: Sparkles }
+      : { to: `${settingsPath}#frames`, label: 'Kho khung viền & Ví điểm', icon: Sparkles },
     { to: `${settingsPath}#goal`, label: 'Mục tiêu điểm số', icon: Target },
     { to: `${settingsPath}#notify`, label: 'Thông báo & nhắc học', icon: Bell },
   ]
@@ -111,18 +120,48 @@ export function UserMenu({ name, code, subtitle, avatarUrl, avatarFrame, setting
         </div>
 
         <div className="p-1.5">
-          {items.map((item) => (
-            <Link
-              key={item.label}
-              to={item.to}
-              role="menuitem"
-              onClick={closeAll}
-              className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-[15px] text-ink transition hover:bg-teal-soft hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50"
-            >
-              <item.icon className="size-4 text-ink-soft" />
-              {item.label}
-            </Link>
-          ))}
+          {items.map((item) =>
+            item.onSelect ? (
+              <button
+                key={item.label}
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  closeAll()
+                  item.onSelect?.()
+                }}
+                className="flex w-full items-center justify-between gap-2.5 rounded-xl px-3 py-2 text-left text-[15px] text-ink transition hover:bg-teal-soft hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50"
+              >
+                <span className="flex items-center gap-2.5">
+                  <item.icon className="size-4 text-ink-soft" />
+                  {item.label}
+                </span>
+                {item.badge ? (
+                  <span className="rounded-full bg-warn-soft px-2 py-0.5 text-xs font-bold text-warn tabular-nums">
+                    {item.badge}
+                  </span>
+                ) : null}
+              </button>
+            ) : (
+              <Link
+                key={item.label}
+                to={item.to ?? settingsPath}
+                role="menuitem"
+                onClick={closeAll}
+                className="flex items-center justify-between gap-2.5 rounded-xl px-3 py-2 text-[15px] text-ink transition hover:bg-teal-soft hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50"
+              >
+                <span className="flex items-center gap-2.5">
+                  <item.icon className="size-4 text-ink-soft" />
+                  {item.label}
+                </span>
+                {item.badge ? (
+                  <span className="rounded-full bg-warn-soft px-2 py-0.5 text-xs font-bold text-warn tabular-nums">
+                    {item.badge}
+                  </span>
+                ) : null}
+              </Link>
+            ),
+          )}
         </div>
 
         <div className="border-t border-gold/20 p-1.5">

@@ -4,10 +4,10 @@ import { Badge, Card } from '@/components/ui/Primitives'
 import { PageLoading } from '@/components/ui/LoadingScreen'
 import { QueryErrorRedirect } from '@/features/errors/ErrorPages'
 import { useAssignments } from '@/features/assignments/assignments.queries'
-import { FrameWardrobeModal } from '@/features/honor/FrameWardrobeModal'
+import { useWardrobe } from '@/features/honor/WardrobeContext'
 import { DashboardHonorSummaryCard } from '@/features/honor/HonorBoards'
 import { formatGoal, type GoalDto, type SkillStatDto, type StudentDashboardDto } from '@toeic/shared'
-import { useState, type ReactNode } from 'react'
+import { type ReactNode } from 'react'
 import { Flame } from 'lucide-react'
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { Link } from 'react-router-dom'
@@ -37,11 +37,11 @@ function chartGoalLines(goal: GoalDto) {
 
 export function DashboardPage() {
   const { user } = useAuth()
+  const { openWardrobe } = useWardrobe()
   const { data, isPending, error } = useDashboard()
   const homework = useAssignments()
   const study = useStudyOverview()
   const pet = usePetState(user?.role === 'STUDENT')
-  const [wardrobeTab, setWardrobeTab] = useState<'frames' | 'wallet' | null>(null)
 
   if (isPending) return <PageLoading message="Đang tải tổng quan…" />
   if (error || !data) return <QueryErrorRedirect error={error} />
@@ -167,8 +167,7 @@ export function DashboardPage() {
       <DailyGoalsCard />
 
       <ScoreChart d={data} />
-      <DashboardHonorSummaryCard honor={data.honor} onOpenWardrobe={(tab = 'frames') => setWardrobeTab(tab)} />
-      <FrameWardrobeModal open={wardrobeTab !== null} initialTab={wardrobeTab ?? 'frames'} onClose={() => setWardrobeTab(null)} />
+      <DashboardHonorSummaryCard honor={data.honor} onOpenWardrobe={(tab = 'frames') => openWardrobe(tab)} />
 
       <section className="grid gap-6 lg:grid-cols-2">
         <SkillCard stat={data.skills.find((s) => s.skill === 'LISTENING')} kind="LISTENING" />

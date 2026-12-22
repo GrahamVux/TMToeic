@@ -64,6 +64,7 @@ export type VocabEntryDto = {
   meaning: string
   example: string
   set: { topic: string; title: string; unit: number } | null
+  savedInNotebook?: boolean
 }
 
 const vocabTopic = z.string().trim().min(2, 'Chủ đề cần ít nhất 2 ký tự').max(80, 'Chủ đề quá dài')

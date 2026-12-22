@@ -1,4 +1,5 @@
 import type { INestApplication } from '@nestjs/common'
+import { PET_SPECIES } from '@toeic/shared'
 import { ADMIN, createTestApp, login, type TestClient } from '../test/test-app'
 
 describe('Pet system (e2e on PGlite)', () => {
@@ -186,10 +187,10 @@ describe('Pet system (e2e on PGlite)', () => {
     expect((await teacher.get('/pets/me')).status).toBe(403)
   })
 
-  it('auto-unlocks all 12 pets and exclusive skins for ADMIN on /pets/me', async () => {
+  it('auto-unlocks all pets and exclusive skins for ADMIN on /pets/me', async () => {
     const res = await admin.get('/pets/me')
     expect(res.status).toBe(200)
-    expect(res.body.pets).toHaveLength(12)
+    expect(res.body.pets).toHaveLength(PET_SPECIES.length)
     expect(res.body.unlockedSkins).toHaveLength(7)
     expect(res.body.activePet).toBeTruthy()
 

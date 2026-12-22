@@ -7,6 +7,7 @@ import type {
   HonorBoardDto,
   HonorRewardConfig,
   HonorSettlementDto,
+  StaffHonorDto,
 } from '@toeic/shared'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
@@ -44,7 +45,8 @@ export function useUpdateHonorConfig() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (config: HonorRewardConfig) => api<HonorRewardConfig>('/reports/honor/config', { method: 'PUT', body: config }),
-    onSuccess: () => {
+    onSuccess: (updated) => {
+      qc.setQueryData<StaffHonorDto>(['reports', 'honor'], (old) => (old ? { ...old, rewardConfig: updated } : old))
       void qc.invalidateQueries({ queryKey: ['reports', 'honor'] })
       void qc.invalidateQueries({ queryKey: ['me', 'honor'] })
     },

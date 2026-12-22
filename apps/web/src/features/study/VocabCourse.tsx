@@ -1,16 +1,15 @@
-import { Button } from '@/components/ui/Button'
-import { CornerNotice, flashError, flashNotice, type CornerNoticeState } from '@/components/ui/CornerNotice'
-import { Modal } from '@/components/ui/Modal'
 import { Card, ProgressBar } from '@/components/ui/Primitives'
 import { PageLoading } from '@/components/ui/LoadingScreen'
 import { QueryErrorRedirect } from '@/features/errors/ErrorPages'
 import { ApiError } from '@/lib/api'
+import { cn } from '@/lib/cn'
 import type { VocabSetCardDto, VocabUnitDto } from '@toeic/shared'
-import { Bookmark, BookmarkCheck, ChevronLeft, ChevronRight, Gamepad2, ListChecks } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { Bookmark, BookmarkCheck, ChevronLeft, ChevronRight, Gamepad2, ListChecks, Search, X } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { notebookSavedMessage, useBatchSaveNotebook, useSaveNotebookWord, useVocabCourse, useVocabSearch, useVocabUnitDetail } from './study.queries'
+import { notebookSavedMessage, useBatchSaveNotebook, useSaveNotebookWord, useVocabCourse, useVocabSetWords } from './study.queries'
 import { StudyBackdropToggle } from './StudyBackdropToggle'
+import { filterVocabItems, normalizePosCategory, type PosFilter, type SavedFilter, type UnitFilter } from './vocab-search-filter'
 
 const PAGE_SIZE = 6
 
@@ -163,7 +162,10 @@ function LearnBoard({ sets, selected, onSelect }: { sets: VocabSetCardDto[]; sel
   const [page, setPage] = useState(1)
   const [filter, setFilter] = useState('')
   const [focusUnit, setFocusUnit] = useState<number | null>(null)
+  const [searchUnit, setSearchUnit] = useState<UnitFilter>('all')
+  const [jumpSignal, setJumpSignal] = useState(0)
   const setsRailRef = useRef<HTMLDivElement>(null)
+  const wordSearchRef = useRef<HTMLDivElement>(null)
   const query = filter.trim().toLowerCase()
   const visibleSets = query ? sets.filter((set) => `${set.topic} ${set.title}`.toLowerCase().includes(query)) : sets
   const pages = Math.max(1, Math.ceil(selected.units.length / PAGE_SIZE))
@@ -181,6 +183,15 @@ function LearnBoard({ sets, selected, onSelect }: { sets: VocabSetCardDto[]; sel
     const pos = selected.units.findIndex((u) => u.index === unitIndex)
     if (pos >= 0) setPage(Math.floor(pos / PAGE_SIZE) + 1)
     setFocusUnit(unitIndex)
+  }
+
+  function openUnitWords(unitIndex: number) {
+    setFocusUnit(unitIndex)
+    setSearchUnit(unitIndex)
+    setJumpSignal((n) => n + 1)
+    requestAnimationFrame(() => {
+      wordSearchRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    })
   }
 
   return (
@@ -231,6 +242,7 @@ function LearnBoard({ sets, selected, onSelect }: { sets: VocabSetCardDto[]; sel
                 onSelect(set.id)
                 setPage(1)
                 setFocusUnit(null)
+                setSearchUnit('all')
               }}
             />
           ))}
@@ -246,11 +258,24 @@ function LearnBoard({ sets, selected, onSelect }: { sets: VocabSetCardDto[]; sel
         ) : null}
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {units.map((unit) => (
-            <UnitCard key={unit.index} set={selected} unit={unit} highlighted={focusUnit === unit.index} />
+            <UnitCard
+              key={unit.index}
+              set={selected}
+              unit={unit}
+              highlighted={focusUnit === unit.index}
+              onOpenWords={() => openUnitWords(unit.index)}
+            />
           ))}
         </div>
         {pages > 1 ? <Pager page={safePage} pages={pages} onPage={setPage} /> : null}
-        <WordSearch />
+        <div ref={wordSearchRef} className="scroll-mt-20">
+          <WordSearch
+            set={selected}
+            unitFilter={searchUnit}
+            onUnitFilterChange={setSearchUnit}
+            jumpSignal={jumpSignal}
+          />
+        </div>
       </div>
     </div>
   )
@@ -285,140 +310,64 @@ function SetCard({ set, index, active, onSelect }: { set: VocabSetCardDto; index
   )
 }
 
-function UnitCard({ set, unit, highlighted = false }: { set: VocabSetCardDto; unit: VocabUnitDto; highlighted?: boolean }) {
-  const [wordsOpen, setWordsOpen] = useState(false)
+function UnitCard({
+  set,
+  unit,
+  highlighted = false,
+  onOpenWords,
+}: {
+  set: VocabSetCardDto
+  unit: VocabUnitDto
+  highlighted?: boolean
+  onOpenWords: () => void
+}) {
   const percent = unit.wordCount === 0 ? 0 : Math.round((unit.learnedCount / unit.wordCount) * 100)
   const status = unit.learnedCount === 0 ? 'Chưa học' : unit.learnedCount === unit.wordCount ? 'Đã học xong' : 'Đang học'
   const action = unit.learnedCount === 0 ? 'Bắt đầu học' : unit.learnedCount === unit.wordCount ? 'Ôn lại' : 'Học tiếp'
   return (
-    <>
-      <Card className={highlighted ? 'overflow-hidden p-0 ring-2 ring-button/60' : 'overflow-hidden p-0'}>
-        <div className="flex min-h-28 flex-col items-center justify-between gap-2 bg-linear-to-br from-teal-soft to-paper px-4 py-3.5">
-          <p className="line-clamp-2 text-center text-xs font-semibold tracking-[0.06em] text-gold-deep uppercase">{set.title}</p>
-          <span className="flex h-11 w-11 items-center justify-center rounded-full bg-button text-sm font-semibold text-button-ink tabular-nums shadow-xs">
-            {String(unit.index).padStart(2, '0')}
-          </span>
-        </div>
-        <div className="px-4 pt-4 pb-4">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <h3 className="font-semibold">Unit {unit.index}</h3>
-              <p className="text-sm text-ink-soft">{unit.wordCount} từ</p>
-            </div>
-            <p className="text-right text-xs text-ink-soft">
-              {status}
-              <span className="mt-0.5 block text-sm font-semibold text-ink-soft">{percent}%</span>
-            </p>
-          </div>
-          <ProgressBar className="mt-3" value={percent} />
-          <Link
-            to={`/study/flashcards?deck=catalog&set=${encodeURIComponent(set.id)}&unit=${unit.index}`}
-            className="mt-4 flex h-10 items-center justify-center rounded-full bg-button text-sm font-semibold text-button-ink transition hover:bg-button-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50"
-          >
-            {action}
-            <span aria-hidden> ›</span>
-          </Link>
-          <div className="mt-2 grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => setWordsOpen(true)}
-              className="flex min-h-10 items-center justify-center gap-1 rounded-full bg-paper-2 px-2 text-xs font-semibold text-ink transition hover:bg-teal-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50"
-            >
-              <ListChecks className="size-3.5 text-gold-deep" /> Danh sách từ
-            </button>
-            <Link
-              to={`/study/games?source=catalog&set=${encodeURIComponent(set.id)}&unit=${unit.index}`}
-              className="flex min-h-10 items-center justify-center gap-1 rounded-full bg-teal-soft px-2 text-xs font-semibold text-gold-deep transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50"
-            >
-              <Gamepad2 className="size-3.5" /> Chơi game
-            </Link>
-          </div>
-        </div>
-      </Card>
-      {wordsOpen ? <UnitWordListModal set={set} unit={unit.index} onClose={() => setWordsOpen(false)} /> : null}
-    </>
-  )
-}
-
-function UnitWordListModal({ set, unit, onClose }: { set: VocabSetCardDto; unit: number; onClose: () => void }) {
-  const detail = useVocabUnitDetail(set.id, unit, true)
-  const saveOne = useSaveNotebookWord()
-  const saveBatch = useBatchSaveNotebook()
-  const [notice, setNotice] = useState<CornerNoticeState | null>(null)
-  const items = detail.data?.items ?? []
-  const unsavedIds = items.filter((w) => !w.savedInNotebook).map((w) => w.id)
-
-  async function saveAll() {
-    if (unsavedIds.length === 0) return
-    try {
-      const res = await saveBatch.mutateAsync(unsavedIds)
-      setNotice(flashNotice(`Đã bỏ ${res.added} từ vào Sổ tay cá nhân (tự động gắn Chủ đề “${set.topic}” · Unit ${unit}).`))
-    } catch (err) {
-      setNotice(flashError(err instanceof ApiError ? err.message : 'Không lưu được cả Unit.'))
-    }
-  }
-
-  return (
-    <Modal title={`${set.title} · Unit ${unit}`} onClose={onClose} wide>
-      <CornerNotice notice={notice} />
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gold/25 pb-3">
-        <p className="text-xs text-ink-soft">
-          Chủ đề: <strong className="text-gold-deep">{set.topic}</strong> • {items.length} từ
-        </p>
-        <div className="flex items-center gap-2">
-          <Button
-            type="button"
-            variant="paper"
-            className="px-3 py-1.5 text-xs"
-            disabled={saveBatch.isPending || unsavedIds.length === 0}
-            onClick={() => void saveAll()}
-          >
-            <Bookmark className="size-3.5 text-gold-deep" />
-            {unsavedIds.length === 0 ? 'Đã lưu cả Unit ✓' : `Lưu cả Unit (${unsavedIds.length}) vào sổ tay`}
-          </Button>
-        </div>
+    <Card className={highlighted ? 'overflow-hidden p-0 ring-2 ring-button/60' : 'overflow-hidden p-0'}>
+      <div className="flex min-h-28 flex-col items-center justify-between gap-2 bg-linear-to-br from-teal-soft to-paper px-4 py-3.5">
+        <p className="line-clamp-2 text-center text-xs font-semibold tracking-[0.06em] text-gold-deep uppercase">{set.title}</p>
+        <span className="flex h-11 w-11 items-center justify-center rounded-full bg-button text-sm font-semibold text-button-ink tabular-nums shadow-xs">
+          {String(unit.index).padStart(2, '0')}
+        </span>
       </div>
-
-      <div className="mt-3 max-h-[60vh] space-y-2.5 overflow-y-auto pr-1">
-        {detail.isPending ? (
-          <p className="py-6 text-center text-sm text-ink-soft">Đang tải danh sách từ…</p>
-        ) : detail.error ? (
-          <p className="rounded-xl border border-danger/25 bg-danger-soft px-3 py-2 text-sm text-danger" role="alert">
-            Không tải được danh sách từ.
+      <div className="px-4 pt-4 pb-4">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h3 className="font-semibold">Unit {unit.index}</h3>
+            <p className="text-sm text-ink-soft">{unit.wordCount} từ</p>
+          </div>
+          <p className="text-right text-xs text-ink-soft">
+            {status}
+            <span className="mt-0.5 block text-sm font-semibold text-ink-soft">{percent}%</span>
           </p>
-        ) : items.length === 0 ? (
-          <p className="py-6 text-center text-sm text-ink-soft">Unit này chưa có từ nào.</p>
-        ) : (
-          items.map((item) => (
-            <div key={item.id} className="flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-gold/25 bg-paper p-3">
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-bold text-ink">
-                  {item.word} <span className="font-medium text-gold-deep">({item.partOfSpeech})</span>
-                </p>
-                <p className="mt-0.5 text-sm text-ink">{item.meaning}</p>
-                {item.example ? <p className="mt-1 text-xs italic text-ink-soft">“{item.example}”</p> : null}
-              </div>
-              <button
-                type="button"
-                disabled={saveOne.isPending || item.savedInNotebook}
-                onClick={() => {
-                  void saveOne.mutateAsync({ vocabEntryId: item.id }).then(
-                    (res) => setNotice(flashNotice(notebookSavedMessage(res))),
-                    (err) => setNotice(flashError(err instanceof ApiError ? err.message : 'Không lưu được.')),
-                  )
-                }}
-                className={`inline-flex shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
-                  item.savedInNotebook ? 'bg-success-soft text-success' : 'bg-button text-button-ink hover:opacity-90'
-                }`}
-              >
-                {item.savedInNotebook ? <BookmarkCheck className="size-3.5" /> : <Bookmark className="size-3.5" />}
-                {item.savedInNotebook ? 'Đã trong sổ tay' : 'Lưu vào sổ tay'}
-              </button>
-            </div>
-          ))
-        )}
+        </div>
+        <ProgressBar className="mt-3" value={percent} />
+        <Link
+          to={`/study/flashcards?deck=catalog&set=${encodeURIComponent(set.id)}&unit=${unit.index}`}
+          className="mt-4 flex h-10 items-center justify-center rounded-full bg-button text-sm font-semibold text-button-ink transition hover:bg-button-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50"
+        >
+          {action}
+          <span aria-hidden> ›</span>
+        </Link>
+        <div className="mt-2 grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={onOpenWords}
+            className="flex min-h-10 items-center justify-center gap-1 rounded-full bg-paper-2 px-2 text-xs font-semibold text-ink transition hover:bg-teal-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50"
+          >
+            <ListChecks className="size-3.5 text-gold-deep" /> Danh sách từ
+          </button>
+          <Link
+            to={`/study/games?source=catalog&set=${encodeURIComponent(set.id)}&unit=${unit.index}`}
+            className="flex min-h-10 items-center justify-center gap-1 rounded-full bg-teal-soft px-2 text-xs font-semibold text-gold-deep transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50"
+          >
+            <Gamepad2 className="size-3.5" /> Chơi game
+          </Link>
+        </div>
       </div>
-    </Modal>
+    </Card>
   )
 }
 
@@ -474,59 +423,403 @@ function ProgressBoard({ sets }: { sets: VocabSetCardDto[] }) {
   )
 }
 
-function WordSearch() {
-  const [draft, setDraft] = useState('')
-  const [q, setQ] = useState('')
-  const vocab = useVocabSearch(q)
-  const save = useSaveNotebookWord()
-  const [note, setNote] = useState<string | null>(null)
+function posBadgeClass(pos: string) {
+  const kind = normalizePosCategory(pos)
+  if (kind === 'noun') return 'border-gold/50 bg-paper-2 text-ink-soft'
+  if (kind === 'verb') return 'border-button/30 bg-teal-soft text-gold-deep'
+  if (kind === 'adjective') return 'border-warn/30 bg-warn-soft text-warn'
+  if (kind === 'adverb') return 'border-olive/30 bg-success-soft text-olive'
+  return 'border-ink/15 bg-paper-2 text-ink-soft'
+}
+
+const POS_CHIPS: ReadonlyArray<{ id: Exclude<PosFilter, 'all'>; label: string }> = [
+  { id: 'noun', label: 'Noun' },
+  { id: 'verb', label: 'Verb' },
+  { id: 'adjective', label: 'Adjective' },
+  { id: 'adverb', label: 'Adverb' },
+]
+
+function WordSearch({
+  set,
+  unitFilter,
+  onUnitFilterChange,
+  jumpSignal,
+}: {
+  set: VocabSetCardDto
+  unitFilter: UnitFilter
+  onUnitFilterChange: (unit: UnitFilter) => void
+  jumpSignal: number
+}) {
+  const vocab = useVocabSetWords(set.id)
+  const saveOne = useSaveNotebookWord()
+  const saveBatch = useBatchSaveNotebook()
+  const [query, setQuery] = useState('')
+  const [posFilter, setPosFilter] = useState<PosFilter>('all')
+  const [savedFilter, setSavedFilter] = useState<SavedFilter>('all')
+  const [savingId, setSavingId] = useState<string | null>(null)
+  const [toast, setToast] = useState<{ text: string; tone: 'ok' | 'err' } | null>(null)
+  const [highlighted, setHighlighted] = useState(false)
+
+  const listScrollRef = useRef<HTMLDivElement>(null)
+  const unitRailRef = useRef<HTMLDivElement>(null)
+  const toastTimerRef = useRef<number | null>(null)
+
+  const allItems = useMemo(() => vocab.data?.items ?? [], [vocab.data?.items])
+  const filtered = useMemo(
+    () => filterVocabItems(allItems, { query, unit: unitFilter, pos: posFilter, saved: savedFilter }),
+    [allItems, query, unitFilter, posFilter, savedFilter],
+  )
+  const savedCount = useMemo(() => allItems.filter((item) => item.savedInNotebook).length, [allItems])
+  const unsavedUnitIds = useMemo(
+    () =>
+      unitFilter === 'all'
+        ? []
+        : allItems.filter((item) => item.set?.unit === unitFilter && !item.savedInNotebook).map((item) => item.id),
+    [allItems, unitFilter],
+  )
+
+  function showToast(text: string, tone: 'ok' | 'err' = 'ok') {
+    setToast({ text, tone })
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current)
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 2400)
+  }
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (jumpSignal === 0) return
+    setQuery('')
+    setPosFilter('all')
+    setSavedFilter('all')
+    listScrollRef.current?.scrollTo({ top: 0 })
+
+    // Center the active unit chip horizontally without calling chip.scrollIntoView()
+    // so the browser does not cancel the page-level smooth scroll to WordSearch.
+    const rail = unitRailRef.current
+    if (rail && unitFilter !== 'all') {
+      const chip = rail.querySelector<HTMLElement>(`[data-search-unit="${unitFilter}"]`)
+      if (chip) {
+        const left = chip.offsetLeft - rail.clientWidth / 2 + chip.clientWidth / 2
+        rail.scrollTo({ left: Math.max(0, left), behavior: 'smooth' })
+      }
+    }
+
+    setHighlighted(true)
+    const timer = window.setTimeout(() => setHighlighted(false), 1400)
+    return () => window.clearTimeout(timer)
+  }, [jumpSignal, unitFilter])
+
+  function selectUnit(next: UnitFilter) {
+    onUnitFilterChange(next)
+    listScrollRef.current?.scrollTo({ top: 0 })
+  }
+
+  function resetFilters() {
+    setQuery('')
+    setPosFilter('all')
+    setSavedFilter('all')
+    onUnitFilterChange('all')
+    listScrollRef.current?.scrollTo({ top: 0 })
+  }
+
+  async function handleSaveBatch() {
+    if (unsavedUnitIds.length === 0 || unitFilter === 'all') return
+    try {
+      const res = await saveBatch.mutateAsync(unsavedUnitIds)
+      showToast(`Đã lưu ${res.added} từ Unit ${unitFilter} vào sổ tay`)
+    } catch (err) {
+      showToast(err instanceof ApiError ? err.message : 'Không lưu được cả Unit.', 'err')
+    }
+  }
+
+  const totalCount = vocab.data?.total ?? set.wordCount
+  const hasActiveFilter = Boolean(query.trim()) || unitFilter !== 'all' || posFilter !== 'all' || savedFilter !== 'all'
+
   return (
-    <Card className="mt-6 p-5">
-      <h2 className="serif text-2xl">Tìm trong kho từ</h2>
-      <form
-        className="mt-3 flex flex-wrap gap-2"
-        onSubmit={(event) => {
-          event.preventDefault()
-          setQ(draft.trim())
-        }}
+    <Card className={cn('relative mt-6 overflow-hidden p-0 transition-shadow duration-500', highlighted && 'ring-2 ring-button/60')}>
+      {/* Floating Toast inside card bottom-right so layout never shifts */}
+      <div
+        role="status"
+        aria-live="polite"
+        className={cn(
+          'pointer-events-none absolute right-4 bottom-12 z-20 flex items-center gap-2 rounded-full px-3.5 py-2 text-xs font-semibold shadow-lg transition-all duration-200',
+          toast?.tone === 'err' ? 'bg-danger-fill text-white' : 'bg-button text-button-ink',
+          toast ? 'translate-y-0 opacity-100' : 'translate-y-2 opacity-0',
+        )}
       >
-        <input className="h-10 min-w-0 flex-1 rounded-xl border border-ink/12 bg-cream px-3 text-sm" value={draft} placeholder="Nhập từ hoặc nghĩa" onChange={(event) => setDraft(event.target.value)} />
-        <Button type="submit" variant="navy">Tìm</Button>
-      </form>
-      {note ? <p className="mt-3 text-sm text-olive">{note}</p> : null}
-      {vocab.isFetching ? <p className="mt-3 text-sm text-ink-soft">Đang tìm trong kho từ…</p> : null}
-      {vocab.error ? (
-        <p className="mt-3 rounded-xl border border-danger/25 bg-danger-soft px-3 py-2 text-sm text-danger" role="alert">
-          Không tìm được từ vựng. Vui lòng thử lại.
-        </p>
-      ) : null}
-      {q && !vocab.isFetching && !vocab.error && (vocab.data?.items.length ?? 0) === 0 ? (
-        <p className="mt-3 text-sm text-ink-soft">Không tìm thấy từ nào khớp “{q}”.</p>
-      ) : null}
-      <ul className="mt-4 divide-y divide-ink/8">
-        {(vocab.data?.items ?? []).map((item) => (
-          <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-            <div>
-              <p className="font-semibold">{item.word}</p>
-              <p className="text-sm text-ink-soft">{item.partOfSpeech} • {item.meaning}</p>
-              {item.set ? <p className="text-xs text-ink-soft">{item.set.topic} · {item.set.title} · Unit {item.set.unit}</p> : null}
-            </div>
+        {toast ? <span>{toast.text}</span> : null}
+      </div>
+
+      {/* Fixed Header */}
+      <div className="space-y-3 border-b border-gold/35 p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h2 className="serif text-xl sm:text-2xl">Tìm trong kho từ</h2>
+            <span className="inline-flex items-center rounded-full border border-gold/45 bg-paper-2 px-2.5 py-0.5 text-xs font-semibold tabular-nums text-ink-soft">
+              {filtered.length} từ hiển thị / {totalCount} từ
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {unitFilter !== 'all' && unsavedUnitIds.length > 0 ? (
+              <button
+                type="button"
+                disabled={saveBatch.isPending}
+                onClick={() => void handleSaveBatch()}
+                className="inline-flex items-center gap-1.5 rounded-full border border-gold/45 bg-paper-2 px-3 py-1 text-xs font-semibold text-ink transition hover:bg-teal-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50 disabled:opacity-50"
+              >
+                <Bookmark className="size-3.5 text-gold-deep" />
+                {saveBatch.isPending ? 'Đang lưu…' : `Lưu cả Unit ${unitFilter} (${unsavedUnitIds.length})`}
+              </button>
+            ) : null}
+            <span className="text-xs text-ink-soft">
+              Đã lưu: <strong className="tabular-nums text-ink">{savedCount}</strong>
+            </span>
+          </div>
+        </div>
+
+        {/* Instant Search Input */}
+        <div className="relative flex items-center">
+          <Search className="pointer-events-none absolute left-3.5 size-4 text-ink-soft" aria-hidden="true" />
+          <input
+            type="text"
+            aria-label="Nhập từ hoặc nghĩa"
+            value={query}
+            placeholder="Nhập từ tiếng Anh hoặc nghĩa tiếng Việt (VD: hợp đồng, adjourn…)"
+            onChange={(event) => {
+              setQuery(event.target.value)
+              listScrollRef.current?.scrollTo({ top: 0 })
+            }}
+            className="h-10 w-full rounded-xl border border-ink/12 bg-paper pl-10 pr-9 text-sm text-ink placeholder:text-ink-soft/65 outline-none transition focus:border-button focus:ring-2 focus:ring-button/25"
+          />
+          {query ? (
             <button
               type="button"
-              className="min-h-10 rounded-xl px-2 text-sm font-semibold text-gold-deep underline decoration-2 underline-offset-4 transition hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50 disabled:opacity-50"
-              disabled={save.isPending}
+              aria-label="Xóa từ khóa tìm kiếm"
               onClick={() => {
-                void save.mutateAsync({ vocabEntryId: item.id }).then(
-                  (result) => setNote(notebookSavedMessage(result)),
-                  (error) => setNote(error instanceof ApiError ? error.message : 'Không thêm được.'),
-                )
+                setQuery('')
+                listScrollRef.current?.scrollTo({ top: 0 })
               }}
+              className="absolute right-2 flex size-6 items-center justify-center rounded-full text-ink-soft hover:bg-paper-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50"
             >
-              Thêm vào sổ tay
+              <X className="size-3.5" />
             </button>
-          </li>
-        ))}
-      </ul>
+          ) : null}
+        </div>
+
+        {/* Unit Filter Strip */}
+        {set.units.length > 0 ? (
+          <div className="flex items-center gap-2">
+            <span className="shrink-0 text-xs font-semibold text-ink-soft">Unit:</span>
+            <div ref={unitRailRef} className="ux-scroll flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto pb-1" role="tablist" aria-label="Lọc theo Unit">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={unitFilter === 'all'}
+                onClick={() => selectUnit('all')}
+                className={cn(
+                  'shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50',
+                  unitFilter === 'all'
+                    ? 'bg-button text-button-ink'
+                    : 'border border-gold/40 bg-paper text-ink-soft hover:text-ink',
+                )}
+              >
+                Tất cả Unit ({set.wordCount})
+              </button>
+              {set.units.map((u) => {
+                const active = unitFilter === u.index
+                return (
+                  <button
+                    key={u.index}
+                    type="button"
+                    role="tab"
+                    data-search-unit={u.index}
+                    aria-selected={active}
+                    onClick={() => selectUnit(active ? 'all' : u.index)}
+                    className={cn(
+                      'shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50',
+                      active
+                        ? 'bg-button text-button-ink'
+                        : 'border border-gold/40 bg-paper text-ink-soft hover:text-ink',
+                    )}
+                  >
+                    Unit {u.index} ({u.wordCount})
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        ) : null}
+
+        {/* Part-of-Speech & Saved Status Chips */}
+        <div className="ux-scroll flex items-center gap-1.5 overflow-x-auto pb-0.5" role="group" aria-label="Lọc theo loại từ và trạng thái lưu">
+          <button
+            type="button"
+            aria-pressed={posFilter === 'all' && savedFilter === 'all'}
+            onClick={() => {
+              setPosFilter('all')
+              setSavedFilter('all')
+            }}
+            className={cn(
+              'shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50',
+              posFilter === 'all' && savedFilter === 'all'
+                ? 'bg-button text-button-ink'
+                : 'border border-gold/40 bg-paper text-ink-soft hover:text-ink',
+            )}
+          >
+            Tất cả
+          </button>
+          {POS_CHIPS.map((chip) => {
+            const active = posFilter === chip.id
+            return (
+              <button
+                key={chip.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setPosFilter(active ? 'all' : chip.id)}
+                className={cn(
+                  'shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50',
+                  active
+                    ? 'bg-button text-button-ink'
+                    : 'border border-gold/40 bg-paper text-ink-soft hover:text-ink',
+                )}
+              >
+                {chip.label}
+              </button>
+            )
+          })}
+          <span className="mx-1 h-4 w-px shrink-0 bg-gold/45" aria-hidden="true" />
+          {(
+            [
+              ['unsaved', 'Chưa lưu'],
+              ['saved', 'Đã lưu'],
+            ] as const
+          ).map(([id, label]) => {
+            const active = savedFilter === id
+            return (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setSavedFilter(active ? 'all' : id)}
+                className={cn(
+                  'shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50',
+                  active
+                    ? 'bg-button text-button-ink'
+                    : 'border border-gold/40 bg-paper text-ink-soft hover:text-ink',
+                )}
+              >
+                {label}
+              </button>
+            )
+          })}
+        </div>
+      </div>
+
+      {/* Fixed-height Internal Scroll Area (Mẫu A) */}
+      <div ref={listScrollRef} className="ux-scroll h-[440px] overflow-y-auto px-4 py-3 sm:px-5">
+        {vocab.isPending ? (
+          <div className="flex h-full items-center justify-center text-sm text-ink-soft">
+            Đang tải kho từ vựng…
+          </div>
+        ) : vocab.error ? (
+          <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
+            <p className="rounded-xl border border-danger/25 bg-danger-soft px-3 py-2 text-sm text-danger" role="alert">
+              Không tải được danh sách từ vựng. Vui lòng thử lại.
+            </p>
+            <button
+              type="button"
+              onClick={() => void vocab.refetch()}
+              className="rounded-full border border-gold/45 bg-paper px-4 py-1.5 text-xs font-semibold text-ink hover:bg-paper-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50"
+            >
+              Thử lại
+            </button>
+          </div>
+        ) : filtered.length === 0 ? (
+          <div className="flex h-full flex-col items-center justify-center text-center">
+            <div className="mb-3 flex size-11 items-center justify-center rounded-full border border-gold/40 bg-paper-2 text-ink-soft">
+              <Search className="size-5" aria-hidden="true" />
+            </div>
+            <p className="text-sm font-semibold text-ink">Không tìm thấy từ vựng phù hợp</p>
+            <p className="mt-1 text-xs text-ink-soft">Thử từ khóa khác hoặc đặt lại bộ lọc đang chọn.</p>
+            {hasActiveFilter ? (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="mt-4 rounded-full border border-gold/45 bg-paper px-4 py-1.5 text-xs font-semibold text-ink hover:bg-paper-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50"
+              >
+                Xóa bộ lọc
+              </button>
+            ) : null}
+          </div>
+        ) : (
+          <ul className="divide-y divide-gold/25">
+            {filtered.map((item) => {
+              const saved = Boolean(item.savedInNotebook)
+              const busy = savingId === item.id
+              return (
+                <li key={item.id} className="flex items-start justify-between gap-3 py-3 first:pt-1 last:pb-1">
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-base font-bold tracking-tight text-ink">{item.word}</span>
+                      <span className={cn('inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-semibold', posBadgeClass(item.partOfSpeech))}>
+                        {item.partOfSpeech}
+                      </span>
+                      {item.set ? (
+                        <span className="inline-flex items-center rounded-full border border-gold/40 bg-paper px-2 py-0.5 text-xs font-medium text-ink-soft">
+                          Unit {item.set.unit}
+                        </span>
+                      ) : null}
+                    </div>
+                    <p className="text-sm text-ink">{item.meaning}</p>
+                    {item.example ? <p className="text-xs italic text-ink-soft/85">“{item.example}”</p> : null}
+                  </div>
+                  <button
+                    type="button"
+                    aria-pressed={saved}
+                    disabled={busy}
+                    onClick={() => {
+                      if (saved) {
+                        showToast(`“${item.word}” đã có trong sổ tay`)
+                        return
+                      }
+                      setSavingId(item.id)
+                      void saveOne
+                        .mutateAsync({ vocabEntryId: item.id })
+                        .then(
+                          (result) => showToast(notebookSavedMessage(result)),
+                          (error) => showToast(error instanceof ApiError ? error.message : 'Không thêm được.', 'err'),
+                        )
+                        .finally(() => setSavingId((cur) => (cur === item.id ? null : cur)))
+                    }}
+                    className={cn(
+                      'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50 disabled:opacity-50',
+                      saved
+                        ? 'border-success/30 bg-success-soft text-success'
+                        : 'border-gold/45 bg-paper text-ink hover:border-button hover:text-gold-deep',
+                    )}
+                  >
+                    {saved ? <BookmarkCheck className="size-3.5" /> : <Bookmark className="size-3.5" />}
+                    <span>{busy ? 'Đang lưu…' : saved ? 'Đã lưu ✓' : 'Lưu sổ tay'}</span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </div>
+
+      {/* Thin Footer */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-gold/25 bg-paper/60 px-4 py-2.5 text-xs text-ink-soft sm:px-5">
+        <span>
+          {set.topic} · {set.title}
+          {unitFilter !== 'all' ? ` · Unit ${unitFilter}` : ''}
+        </span>
+        <span>Cuộn bên trong khung để xem danh sách</span>
+      </div>
     </Card>
   )
 }
