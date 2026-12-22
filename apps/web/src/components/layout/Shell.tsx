@@ -4,7 +4,7 @@ import { HeaderSearch } from '@/components/layout/HeaderSearch'
 import { NotificationBell } from '@/components/layout/NotificationBell'
 import { UserMenu } from '@/components/layout/UserMenu'
 import { DarkModeSwitch } from '@/components/ui/DarkModeSwitch'
-import { FrameWardrobeModal } from '@/features/honor/FrameWardrobeModal'
+import { WardrobeProvider, useWardrobe } from '@/features/honor/WardrobeContext'
 import { useColorMode, useSite } from '@/features/site/SiteSettingsProvider'
 import { BugReportWidget } from '@/features/bugs/BugReportWidget'
 import { useBugReportSummary } from '@/features/bugs/bugs.queries'
@@ -123,14 +123,22 @@ const studentMoreNav = [
 const studentAllNav = [...studentMainNav, ...studentMoreNav]
 
 export function StudentShell({ children }: { children: ReactNode }) {
+  return (
+    <WardrobeProvider>
+      <StudentShellContent>{children}</StudentShellContent>
+    </WardrobeProvider>
+  )
+}
+
+function StudentShellContent({ children }: { children: ReactNode }) {
   const { user, logout } = useAuth()
   const site = useSite()
   const { colorMode, toggleColorMode } = useColorMode()
+  const { openWardrobe } = useWardrobe()
   const navigate = useNavigate()
   const location = useLocation()
   const [open, setOpen] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
-  const [wardrobeOpen, setWardrobeOpen] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
   const moreRef = useRef<HTMLDivElement>(null)
   const headerRef = useRef<HTMLElement>(null)
@@ -276,9 +284,9 @@ export function StudentShell({ children }: { children: ReactNode }) {
 
             <button
               type="button"
-              onClick={() => setWardrobeOpen(true)}
+              onClick={() => openWardrobe('wallet')}
               className="hidden min-h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-warn/35 bg-warn-soft px-3 py-1 text-xs font-bold text-warn transition hover:bg-warn-soft/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50 sm:inline-flex"
-              title="Ví điểm thưởng & Kho khung viền (Đổi quà sắp mở)"
+              title="Ví điểm thưởng & Kho khung viền"
             >
               <Coins className="size-3.5 text-warn" />
               <span className="tabular-nums">
@@ -296,6 +304,7 @@ export function StudentShell({ children }: { children: ReactNode }) {
               avatarUrl={user?.avatarUrl}
               avatarFrame={user?.avatarFrame}
               compactBelow="xl"
+              onOpenWardrobe={openWardrobe}
               onSignOut={() => void signOut()}
             />
 
@@ -335,7 +344,7 @@ export function StudentShell({ children }: { children: ReactNode }) {
               type="button"
               onClick={() => {
                 setOpen(false)
-                setWardrobeOpen(true)
+                openWardrobe('wallet')
               }}
               className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-sm font-medium text-ink transition hover:bg-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50"
             >
@@ -369,7 +378,6 @@ export function StudentShell({ children }: { children: ReactNode }) {
       <main className="shell-main mx-auto max-w-7xl px-4 py-8 sm:px-6">{children}</main>
       <SiteFooter />
       <BugReportWidget />
-      <FrameWardrobeModal open={wardrobeOpen} initialTab="wallet" onClose={() => setWardrobeOpen(false)} />
     </div>
   )
 }
@@ -383,9 +391,18 @@ const adminNav = [
 ]
 
 export function AdminShell({ children }: { children: ReactNode }) {
+  return (
+    <WardrobeProvider>
+      <AdminShellContent>{children}</AdminShellContent>
+    </WardrobeProvider>
+  )
+}
+
+function AdminShellContent({ children }: { children: ReactNode }) {
   const { user, logout } = useAuth()
   const site = useSite()
   const { colorMode, toggleColorMode } = useColorMode()
+  const { openWardrobe } = useWardrobe()
   const navigate = useNavigate()
   const location = useLocation()
   const [open, setOpen] = useState(false)
@@ -553,8 +570,10 @@ export function AdminShell({ children }: { children: ReactNode }) {
               avatarUrl={user?.avatarUrl}
               avatarFrame={user?.avatarFrame}
               settingsPath="/admin/profile"
+              onOpenWardrobe={openWardrobe}
               menuItems={[
-                { to: '/admin/profile', label: 'Tài khoản & Khung viền', icon: UserRound },
+                { to: '/admin/profile', label: 'Thông tin & Ảnh đại diện', icon: UserRound },
+                { onSelect: () => openWardrobe('frames'), label: 'Kho khung viền & Ví điểm', icon: Sparkles },
                 ...(user?.role === 'ADMIN' ? [{ to: '/admin/settings', label: 'Cài đặt hệ thống', icon: Settings }] : []),
               ]}
               onSignOut={() => void signOut()}
@@ -594,6 +613,23 @@ export function AdminShell({ children }: { children: ReactNode }) {
               </NavLink>
             ))}
             <hr className="my-2 border-gold/20" />
+            <NavLink
+              to="/admin/profile"
+              onClick={() => setOpen(false)}
+              className="flex items-center gap-2 rounded-xl px-3 py-2.5 text-sm font-medium text-ink hover:bg-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50"
+            >
+              <UserRound className="size-4" /> Thông tin &amp; Ảnh đại diện
+            </NavLink>
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false)
+                openWardrobe('frames')
+              }}
+              className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-sm font-medium text-ink transition hover:bg-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50"
+            >
+              <Sparkles className="size-4 text-gold-deep" /> Kho khung viền &amp; Ví điểm
+            </button>
             <button
               className="mt-1 flex w-full items-center justify-center gap-2 rounded-xl bg-danger-soft/75 px-3 py-2.5 text-sm font-semibold text-danger transition hover:bg-danger-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50 disabled:opacity-60"
               type="button"

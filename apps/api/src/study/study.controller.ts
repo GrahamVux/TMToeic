@@ -36,8 +36,17 @@ export class StudyController {
   }
 
   @Get('vocab')
-  listVocab(@Query('q') q: string | undefined) {
-    return this.study.listVocab(typeof q === 'string' ? q : '')
+  listVocab(
+    @CurrentUser() user: AuthUser,
+    @Query('q') q: string | undefined,
+    @Query('setId') setId: string | undefined,
+    @Query('unit') unit: string | undefined,
+  ) {
+    return this.study.listVocab(typeof q === 'string' ? q : '', {
+      userId: user.id,
+      setId: typeof setId === 'string' && setId.trim() ? setId.trim() : undefined,
+      unit: typeof unit === 'string' && unit.trim() ? unit.trim() : undefined,
+    })
   }
 
   @Roles('ADMIN')

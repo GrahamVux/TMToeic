@@ -14,7 +14,8 @@ import { Link, useNavigate } from 'react-router-dom'
 import { ClassFilterCombobox, ClassSelect, CreateClassButton, SelectedClassBar } from './ClassRooms'
 import { buildPageItems } from './pagination'
 import { InactiveList } from './ReportsPage'
-import { AccountActions, TeacherAccessPanel } from './StudentDialogs'
+import { AccountActions } from './StudentDialogs'
+import { TeacherAccessPanel } from './TeacherManagement'
 import { exportStudentsUrl, useBulkAssignClass, useBulkSetUserStatus, useClasses, useStudentStats, useStudents, type StudentFilters } from './users.queries'
 
 const PAGE_SIZE = 10

@@ -31,6 +31,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 export const studyKeys = {
   overview: ['study', 'overview'] as const,
   vocab: (q: string) => ['study', 'vocab', q] as const,
+  setVocab: (setId: string) => ['study', 'vocab-set', setId] as const,
   course: ['study', 'vocab-course'] as const,
   unit: (setId: string, unit: number) => ['study', 'vocab-unit', setId, unit] as const,
   notebook: ['study', 'notebook'] as const,
@@ -63,6 +64,14 @@ export function useVocabUnitDetail(setId: string, unit: number, enabled = true) 
 
 export function useVocabSearch(q: string) {
   return useQuery({ queryKey: studyKeys.vocab(q), queryFn: () => api<VocabListDto>(`/study/vocab?q=${encodeURIComponent(q)}`) })
+}
+
+export function useVocabSetWords(setId: string, enabled = true) {
+  return useQuery({
+    queryKey: studyKeys.setVocab(setId),
+    queryFn: () => api<VocabListDto>(`/study/vocab?setId=${encodeURIComponent(setId)}`),
+    enabled: enabled && Boolean(setId),
+  })
 }
 
 export function useNotebook() {

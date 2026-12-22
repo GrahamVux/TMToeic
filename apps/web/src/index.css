@@ -184,6 +184,16 @@ html.surface-solid[data-theme="dark"] .bg-paper-2 {
   background-color: var(--color-paper-2);
 }
 
+.ui-dialog,
+html.sky-mode:not(.exam-plain) .ui-dialog,
+html.gradient-mode:not(.exam-plain) .ui-dialog,
+html[data-theme="dark"] .ui-dialog {
+  background-color: var(--color-cream) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  color: var(--color-ink);
+}
+
 /* Logged-in pages: seasonal/sky art shows in the margins, the page body stays a solid panel. */
 html.shell-backdrop:not(.exam-plain) body,
 html.shell-backdrop.surface-solid[data-theme="dark"]:not(.exam-plain) body {

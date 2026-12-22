@@ -11,6 +11,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/db/migrate-cli.ts",
     "seed:accounts": "node --liftoff-only ../../node_modules/tsx/dist/cli.mjs src/scripts/seed-sample-accounts.ts",
+    "seed:vocab": "node --liftoff-only ../../node_modules/tsx/dist/cli.mjs src/scripts/seed-sample-vocab.ts",
     "assets:upload": "tsx src/scripts/upload-zip.ts",
     "assets:sync": "tsx src/scripts/sync-assets.ts",
     "import:explore": "tsx src/scripts/explore-test.ts",

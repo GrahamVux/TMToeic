@@ -26,8 +26,11 @@ import {
   type PetInventoryItemId,
   type PetSkinId,
 } from '@toeic/shared'
+import { useWardrobe } from '@/features/honor/WardrobeContext'
+import { parsePetTab, type PetTabId } from '@/features/honor/frame-wardrobe.utils'
 import { CheckCircle2, Coins, Crown, Egg, Gift, Lock, ShoppingBag, Sparkles, Star, Utensils } from 'lucide-react'
 import { useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { PetModelViewer } from './PetModelViewer'
 import {
   useBuyPetShop,
@@ -42,18 +45,25 @@ import {
   useStartIncubate,
 } from './pets.queries'
 
-type PetTab = 'garden' | 'incubators' | 'quests' | 'shop'
-
 export function PetsPage() {
   const { viewing } = useAuth()
+  const { openWardrobe } = useWardrobe()
   const readonly = Boolean(viewing)
   const { data, isPending, error } = usePetState()
-  const [tab, setTab] = useState<PetTab>('garden')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const tab = parsePetTab(searchParams.get('tab'))
   const [notice, setNotice] = useState<CornerNoticeState | null>(null)
   const [hatchModal, setHatchModal] = useState<HatchResultDto | null>(null)
   const [selectedSlot, setSelectedSlot] = useState<number | null>(null)
   const [nicknameDraft, setNicknameDraft] = useState('')
   const [renamingId, setRenamingId] = useState<string | null>(null)
+
+  function selectTab(next: PetTabId) {
+    const params = new URLSearchParams(searchParams)
+    if (next === 'garden') params.delete('tab')
+    else params.set('tab', next)
+    setSearchParams(params, { replace: true })
+  }
 
   const startIncubate = useStartIncubate()
   const hatchIncubator = useHatchIncubator()
@@ -127,10 +137,15 @@ export function PetsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center gap-1.5 rounded-full border border-warn/35 bg-warn-soft px-3.5 py-1.5 text-sm font-bold text-warn">
+          <button
+            type="button"
+            onClick={() => openWardrobe('wallet')}
+            title="Xem lịch sử Ví điểm thưởng"
+            className="inline-flex items-center gap-1.5 rounded-full border border-warn/35 bg-warn-soft px-3.5 py-1.5 text-sm font-bold text-warn transition hover:bg-warn-soft/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50"
+          >
             <Coins className="size-4" />
             <span className="tabular-nums">{data.rewardPoints.toLocaleString('vi-VN')} điểm</span>
-          </div>
+          </button>
           <div className="inline-flex items-center gap-1.5 rounded-full border border-gold-deep/30 bg-button-soft px-3.5 py-1.5 text-sm font-semibold text-ink">
             <Sparkles className="size-4 text-gold-deep" />
             <span className="tabular-nums">{data.inventory[PET_EVO_STONE_ID] ?? 0} Đá Tiến Hóa</span>
@@ -154,7 +169,7 @@ export function PetsPage() {
             <button
               key={item.id}
               type="button"
-              onClick={() => setTab(item.id)}
+              onClick={() => selectTab(item.id)}
               className={cn(
                 'inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full px-4 py-2 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50',
                 active
@@ -429,8 +444,8 @@ export function PetsPage() {
                 Vào mục <strong>Nhiệm vụ &amp; Bài tập</strong> hoặc <strong>Shop Đổi Điểm</strong> để nhận Trứng, sau đó đặt vào <strong>Ổ ấp Trứng</strong> và học bài để ấp nở người bạn đầu tiên!
               </p>
               <div className="mt-4 flex flex-wrap justify-center gap-2">
-                <Button variant="gold" onClick={() => setTab('quests')}>Xem Nhiệm vụ</Button>
-                <Button variant="navy" onClick={() => setTab('shop')}>Mở Shop Đổi Điểm</Button>
+                <Button variant="gold" onClick={() => selectTab('quests')}>Xem Nhiệm vụ</Button>
+                <Button variant="navy" onClick={() => selectTab('shop')}>Mở Shop Đổi Điểm</Button>
               </div>
             </Card>
           )}
@@ -796,7 +811,7 @@ export function PetsPage() {
                 variant="gold"
                 onClick={() => {
                   setHatchModal(null)
-                  setTab('garden')
+                  selectTab('garden')
                 }}
               >
                 <Star className="mr-1.5 size-4" /> Xem trong Vườn Pet

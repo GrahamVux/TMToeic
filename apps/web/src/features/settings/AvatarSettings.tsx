@@ -2,19 +2,28 @@ import { useAuth } from '@/app/AuthContext'
 import { AccountAvatar } from '@/components/ui/AccountAvatar'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Primitives'
-import { FrameWardrobeModal } from '@/features/honor/FrameWardrobeModal'
+import { useWardrobe } from '@/features/honor/WardrobeContext'
 import { api, apiUpload } from '@/lib/api'
 import { AVATAR_MAX_BYTES, AVATAR_MIME_TYPES, getFrameDef, type AccountAvatarDto } from '@toeic/shared'
 import { useMutation } from '@tanstack/react-query'
 import { Sparkles } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 
 export function AvatarSettings() {
   const { user, viewing, avatarChanged } = useAuth()
+  const { openWardrobe } = useWardrobe()
+  const location = useLocation()
+  const navigate = useNavigate()
   const input = useRef<HTMLInputElement>(null)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
-  const [wardrobeOpen, setWardrobeOpen] = useState(false)
+
+  useEffect(() => {
+    if (location.hash !== '#frames' && location.hash !== '#wallet') return
+    openWardrobe(location.hash === '#wallet' ? 'wallet' : 'frames')
+    void navigate(`${location.pathname}${location.search}`, { replace: true })
+  }, [location.hash, location.pathname, location.search, navigate, openWardrobe])
   const change = useMutation({
     mutationFn: (file: File | null) => file
       ? apiUpload<AccountAvatarDto>('/me/avatar', file, file.type || 'application/octet-stream')
@@ -61,7 +70,7 @@ export function AvatarSettings() {
                   {user.avatarUrl && <Button type="button" variant="ghost" disabled={change.isPending} onClick={() => save(null)}>Gỡ ảnh</Button>}
                 </>
               )}
-              <Button type="button" variant="paper" onClick={() => setWardrobeOpen(true)}>
+              <Button type="button" variant="paper" onClick={() => openWardrobe('frames')}>
                 <Sparkles className="size-4 text-gold-deep" /> Đổi khung viền & Ví điểm
               </Button>
             </div>
@@ -70,7 +79,6 @@ export function AvatarSettings() {
         <p role="status" className="empty:hidden mt-3 text-sm text-ink-soft">{change.isPending ? 'Đang lưu ảnh…' : message}</p>
         {error && <p role="alert" className="mt-3 rounded-xl border border-danger/25 bg-danger-soft px-3 py-2 text-sm text-danger">{error}</p>}
       </Card>
-      <FrameWardrobeModal open={wardrobeOpen} onClose={() => setWardrobeOpen(false)} />
     </>
   )
 }

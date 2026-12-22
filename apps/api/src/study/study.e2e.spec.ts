@@ -261,6 +261,17 @@ describe('Study notebook and flashcards (e2e)', () => {
     const noteRow = saved.body.entries[0]
     expect(noteRow).toMatchObject({ topic: 'Pháp lý', unit: 2, example: 'Safety compliance matters.', color: 'default' })
 
+    const setVocabAll = await student.get(`/study/vocab?setId=${legalSet.id}`)
+    expect(setVocabAll.status).toBe(200)
+    expect(setVocabAll.body.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ word: 'compliance', savedInNotebook: true, set: expect.objectContaining({ unit: 2 }) }),
+      ]),
+    )
+    const setVocabUnit2 = await student.get(`/study/vocab?setId=${legalSet.id}&unit=2`)
+    expect(setVocabUnit2.status).toBe(200)
+    expect(setVocabUnit2.body.items.every((item: { set: { unit: number } | null }) => item.set?.unit === 2)).toBe(true)
+
     const recolored = await student.patch(`/study/notebook/${noteRow.id}`).send({ color: 'rose' })
     expect(recolored.status).toBe(200)
     expect(recolored.body.color).toBe('rose')

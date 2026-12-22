@@ -93,11 +93,102 @@ export class StudyService {
     }
   }
 
-  async listVocab(query: string): Promise<VocabListDto> {
+  async listVocab(query: string, opts?: { userId?: string; setId?: string; unit?: string }): Promise<VocabListDto> {
     const q = query.trim().slice(0, 80)
-    const where = q
-      ? or(ilike(vocabEntries.word, `%${q.replace(/[%_]/g, '')}%`), ilike(vocabEntries.meaning, `%${q.replace(/[%_]/g, '')}%`))
-      : undefined
+    const pattern = q ? `%${q.replace(/[%_]/g, '')}%` : ''
+    const qCond = pattern ? or(ilike(vocabEntries.word, pattern), ilike(vocabEntries.meaning, pattern)) : undefined
+
+    let unitNum: number | undefined
+    if (opts?.unit !== undefined) {
+      const parsed = Number(opts.unit)
+      if (!Number.isInteger(parsed) || parsed < 1 || parsed > 500) {
+        throw AppException.badRequest('Unit không hợp lệ.')
+      }
+      unitNum = parsed
+    }
+
+    const savedSet = opts?.userId
+      ? new Set(
+          (
+            await this.db
+              .select({ vocabEntryId: notebookEntries.vocabEntryId, wordKey: notebookEntries.wordKey, pos: notebookEntries.partOfSpeech })
+              .from(notebookEntries)
+              .where(eq(notebookEntries.userId, opts.userId))
+          ).flatMap((r) => [r.vocabEntryId ?? '', `${r.wordKey}\0${r.pos.toLowerCase()}`]),
+        )
+      : null
+
+    const savedFlag = (id: string, word: string, pos: string) =>
+      savedSet ? { savedInNotebook: savedSet.has(id) || savedSet.has(`${word.toLowerCase()}\0${pos.toLowerCase()}`) } : {}
+
+    if (opts?.setId === UNASSIGNED_VOCAB_SET) {
+      type UnassignedRow = { id: string; word: string; partOfSpeech: string; meaning: string; example: string; unit: number }
+      const [countRow] = await this.db
+        .select({ n: sql<number>`count(*)::int` })
+        .from(vocabEntries)
+        .where(isNull(vocabEntries.setId))
+      const unitFilter = unitNum !== undefined ? sql`and unit = ${unitNum}` : sql``
+      const qFilter = pattern ? sql`and (word ilike ${pattern} or meaning ilike ${pattern})` : sql``
+      const result = (await this.db.execute(sql`
+        with numbered as (
+          select id, word, part_of_speech, meaning, example,
+            ((row_number() over (order by word_key, id) - 1) / ${sql.raw(String(VOCAB_UNIT_SIZE))}) + 1 as unit
+          from vocab_entries
+          where set_id is null
+        )
+        select id, word, part_of_speech as "partOfSpeech", meaning, example, unit::int as unit
+        from numbered
+        where true ${unitFilter} ${qFilter}
+        order by word asc
+        limit 2000
+      `)) as unknown as { rows: UnassignedRow[] }
+      return {
+        total: countRow?.n ?? 0,
+        items: result.rows.map((row) => ({
+          id: row.id,
+          word: row.word,
+          partOfSpeech: row.partOfSpeech,
+          meaning: row.meaning,
+          example: row.example ?? '',
+          set: { topic: 'Chưa gắn bộ', title: 'Kho từ chung', unit: row.unit },
+          ...savedFlag(row.id, row.word, row.partOfSpeech),
+        })),
+      }
+    }
+
+    if (opts?.setId) {
+      if (!z.uuid().safeParse(opts.setId).success) {
+        throw AppException.badRequest('Mã bộ từ không hợp lệ.')
+      }
+      const conditions = [eq(vocabEntries.setId, opts.setId)]
+      if (unitNum !== undefined) conditions.push(eq(vocabUnits.position, unitNum))
+      if (qCond) conditions.push(qCond)
+
+      const [countRow, items] = await Promise.all([
+        this.db.select({ n: sql<number>`count(*)::int` }).from(vocabEntries).where(eq(vocabEntries.setId, opts.setId)),
+        this.db
+          .select({ entry: vocabEntries, topic: vocabSets.topic, title: vocabSets.title, position: vocabUnits.position })
+          .from(vocabEntries)
+          .leftJoin(vocabSets, eq(vocabEntries.setId, vocabSets.id))
+          .leftJoin(vocabUnits, eq(vocabEntries.unitId, vocabUnits.id))
+          .where(and(...conditions))
+          .orderBy(asc(vocabEntries.word))
+          .limit(2000),
+      ])
+      return {
+        total: countRow[0]?.n ?? 0,
+        items: items.map((row) => ({
+          id: row.entry.id,
+          word: row.entry.word,
+          partOfSpeech: row.entry.partOfSpeech,
+          meaning: row.entry.meaning,
+          example: row.entry.example,
+          set: row.topic && row.title ? { topic: row.topic, title: row.title, unit: row.position ?? 1 } : null,
+          ...savedFlag(row.entry.id, row.entry.word, row.entry.partOfSpeech),
+        })),
+      }
+    }
+
     const [total, items] = await Promise.all([
       this.count(vocabEntries),
       this.db
@@ -105,7 +196,7 @@ export class StudyService {
         .from(vocabEntries)
         .leftJoin(vocabSets, eq(vocabEntries.setId, vocabSets.id))
         .leftJoin(vocabUnits, eq(vocabEntries.unitId, vocabUnits.id))
-        .where(where)
+        .where(qCond)
         .orderBy(asc(vocabEntries.word))
         .limit(40),
     ])
@@ -118,6 +209,7 @@ export class StudyService {
         meaning: row.entry.meaning,
         example: row.entry.example,
         set: row.topic && row.title ? { topic: row.topic, title: row.title, unit: row.position ?? 1 } : null,
+        ...savedFlag(row.entry.id, row.entry.word, row.entry.partOfSpeech),
       })),
     }
   }
