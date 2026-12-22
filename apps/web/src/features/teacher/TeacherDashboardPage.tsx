@@ -2,6 +2,7 @@ import { useAuth } from '@/app/AuthContext'
 import { AccountAvatar } from '@/components/ui/AccountAvatar'
 import { Button, buttonClasses } from '@/components/ui/Button'
 import { Badge, Card, Input } from '@/components/ui/Primitives'
+import { SelectMenu, type SelectMenuOption } from '@/components/ui/SelectMenu'
 import { QueryErrorRedirect } from '@/features/errors/ErrorPages'
 import { useClassReport } from '@/features/progress/progress.queries'
 import { ApiError, downloadApiFile } from '@/lib/api'
@@ -17,6 +18,21 @@ import { AccountActions, TeacherAccessPanel } from './StudentDialogs'
 import { exportStudentsUrl, useBulkAssignClass, useBulkSetUserStatus, useClasses, useStudentStats, useStudents, type StudentFilters } from './users.queries'
 
 const PAGE_SIZE = 10
+
+type StudentSortValue = `${UserSortField}:${SortDir}`
+
+const STUDENT_SORT_OPTIONS: ReadonlyArray<SelectMenuOption<StudentSortValue>> = [
+  { value: 'createdAt:desc', label: 'Mới nhất' },
+  { value: 'createdAt:asc', label: 'Cũ nhất' },
+  { value: 'fullName:asc', label: 'Tên A → Z' },
+  { value: 'fullName:desc', label: 'Tên Z → A' },
+  { value: 'studentCode:asc', label: 'Mã HV tăng dần' },
+  { value: 'studentCode:desc', label: 'Mã HV giảm dần' },
+  { value: 'targetScore:desc', label: 'Mục tiêu cao → thấp' },
+  { value: 'targetScore:asc', label: 'Mục tiêu thấp → cao' },
+  { value: 'status:asc', label: 'Trạng thái: Hoạt động trước' },
+  { value: 'status:desc', label: 'Trạng thái: Đã khóa trước' },
+]
 
 function useDebounced<T>(value: T, ms = 300) {
   const [v, setV] = useState(value)
@@ -263,28 +279,20 @@ export function TeacherDashboardPage() {
                   }}
                 />
               ) : null}
-              <select
-                aria-label="Sắp xếp học viên"
-                value={`${sortBy}:${sortDir}`}
-                onChange={(e) => {
-                  const [nextBy, nextDir] = e.target.value.split(':') as [UserSortField, SortDir]
+              <SelectMenu
+                ariaLabel="Sắp xếp học viên"
+                value={`${sortBy}:${sortDir}` as StudentSortValue}
+                options={STUDENT_SORT_OPTIONS}
+                icon={<ArrowUpDown className="size-4 shrink-0 text-ink-soft" aria-hidden="true" />}
+                highlighted={sortBy !== 'createdAt' || sortDir !== 'desc'}
+                buttonClassName="min-w-[11rem]"
+                onChange={(val) => {
+                  const [nextBy, nextDir] = val.split(':') as [UserSortField, SortDir]
                   setSortBy(nextBy)
                   setSortDir(nextDir)
                   setPage(1)
                 }}
-                className="h-10 rounded-xl border border-ink/15 bg-cream px-3 text-sm text-ink outline-none focus:border-button focus:ring-2 focus:ring-button/40"
-              >
-                <option value="createdAt:desc">Mới nhất</option>
-                <option value="createdAt:asc">Cũ nhất</option>
-                <option value="fullName:asc">Tên A → Z</option>
-                <option value="fullName:desc">Tên Z → A</option>
-                <option value="studentCode:asc">Mã HV tăng dần</option>
-                <option value="studentCode:desc">Mã HV giảm dần</option>
-                <option value="targetScore:desc">Mục tiêu cao → thấp</option>
-                <option value="targetScore:asc">Mục tiêu thấp → cao</option>
-                <option value="status:asc">Trạng thái: Hoạt động trước</option>
-                <option value="status:desc">Trạng thái: Đã khóa trước</option>
-              </select>
+              />
             </div>
             <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
               <Input
@@ -326,17 +334,15 @@ export function TeacherDashboardPage() {
               <div className="flex flex-wrap items-center gap-2">
                 {isAdmin && openRooms.length > 0 ? (
                   <div className="flex items-center gap-1.5">
-                    <select
-                      aria-label="Chọn lớp để chuyển hàng loạt"
+                    <SelectMenu
+                      size="sm"
+                      ariaLabel="Chọn lớp để chuyển hàng loạt"
+                      placeholder="Chuyển sang lớp…"
                       value={bulkClassId}
-                      onChange={(e) => setBulkClassId(e.target.value)}
-                      className="h-9 rounded-lg border border-gold/40 bg-cream px-2.5 text-xs text-ink outline-none focus:border-button"
-                    >
-                      <option value="">Chuyển sang lớp…</option>
-                      {openRooms.map((r) => (
-                        <option key={r.id} value={r.id}>{r.name}</option>
-                      ))}
-                    </select>
+                      options={openRooms.map((r) => ({ value: r.id, label: r.name }))}
+                      buttonClassName="min-w-[10.5rem]"
+                      onChange={setBulkClassId}
+                    />
                     <Button
                       type="button"
                       variant="navy"

@@ -5,14 +5,24 @@ import { CornerNotice, flashNotice, type CornerNoticeState } from '@/components/
 import { FilePick } from '@/components/ui/FilePick'
 import { Modal } from '@/components/ui/Modal'
 import { Badge, Card, Input } from '@/components/ui/Primitives'
+import { SelectMenu } from '@/components/ui/SelectMenu'
 import { QueryErrorRedirect } from '@/features/errors/ErrorPages'
 import { partName, useExams } from '@/features/exams/exams.queries'
 import { useStudents } from '@/features/teacher/users.queries'
 import { ASSIGNMENT_LIFECYCLE_LABEL, type AssignmentDetailDto, type AssignmentDto, type ExamSummaryDto, type StudentAssignmentStatus } from '@toeic/shared'
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { Search, X } from 'lucide-react'
 import { ApiError, apiGetFile } from '@/lib/api'
 import { useAssignment, useAssignments, useCloseAssignment, useCreateAssignment, useSaveAssignmentToBank, useUploadAssignmentAudio, useUploadAssignmentImages } from '@/features/assignments/assignments.queries'
+import {
+  filterAssignableExams,
+  getPartFilterOptions,
+  getSkillFilterOptions,
+  reconcilePartFilter,
+  type AssignmentPartFilter,
+  type AssignmentSkillFilter,
+} from './assignment-exam-filter'
 import { FillAssignForm } from './FillAssignForm'
 
 function toLocalInput(d: Date) {
@@ -62,8 +72,26 @@ export function TeacherAssignmentsPage() {
   const [confirmClose, setConfirmClose] = useState<AssignmentDto | null>(null)
   const [closeError, setCloseError] = useState<string | null>(null)
   const [composer, setComposer] = useState<'bank' | 'fill'>('bank')
+  const [examQuery, setExamQuery] = useState('')
+  const [skillFilter, setSkillFilter] = useState<AssignmentSkillFilter>('ALL')
+  const [partFilter, setPartFilter] = useState<AssignmentPartFilter>('ALL')
 
   const exam = published.find((e) => e.id === examId) ?? null
+  const skillOptions = getSkillFilterOptions()
+  const partOptions = getPartFilterOptions(published, skillFilter)
+  const activePartFilter = reconcilePartFilter(published, skillFilter, partFilter)
+  const filteredExams = filterAssignableExams(published, {
+    query: examQuery,
+    skill: skillFilter,
+    partCode: activePartFilter,
+  })
+  const hasActiveExamFilter = examQuery.trim().length > 0 || skillFilter !== 'ALL' || activePartFilter !== 'ALL'
+
+  function resetExamFilters() {
+    setExamQuery('')
+    setSkillFilter('ALL')
+    setPartFilter('ALL')
+  }
 
   useEffect(() => {
     const fromQuery = params.get('examId')
@@ -175,33 +203,153 @@ export function TeacherAssignmentsPage() {
 
       {canManage && composer === 'fill' ? <FillAssignForm roster={roster} /> : null}
 
-      {canManage && composer === 'bank' ? <div className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">
-        <Card className="p-5">
-          <h2 className="serif text-2xl">1. Chọn đề & part</h2>
-          {exams.isPending ? <p className="mt-3 text-sm text-ink-soft">Đang tải ngân hàng…</p> : null}
-          {published.length === 0 && !exams.isPending ? (
-            <p className="mt-3 text-sm text-ink-soft">
-              Chưa có đề xuất bản.{' '}
-              <Link to="/admin/exams" className="text-gold-deep">
-                Vào kho đề để import
-              </Link>
-              .
-            </p>
-          ) : null}
-          <div className="mt-4 space-y-3">
-            {published.map((e) => (
-              <ExamPick
-                key={e.id}
-                exam={e}
-                selected={examId === e.id}
-                partCodes={examId === e.id ? partCodes : []}
-                onSelect={setExamId}
-                onParts={setPartCodes}
-                onWhole={() => assignWhole(e)}
-              />
-            ))}
-          </div>
-        </Card>
+      {canManage && composer === 'bank' ? <div className="grid gap-6 lg:min-h-[36rem] lg:grid-cols-[1.1fr_0.9fr] lg:items-stretch">
+        <div className="relative min-w-0">
+          <Card className="flex max-h-[38rem] flex-col p-5 lg:absolute lg:inset-0 lg:max-h-none">
+            <div className="shrink-0">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h2 className="serif text-2xl">1. Chọn đề & part</h2>
+                {published.length > 0 ? (
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-semibold text-ink-soft tabular-nums">
+                      {hasActiveExamFilter ? `${filteredExams.length}/${published.length} đề` : `${published.length} đề`}
+                    </span>
+                    {hasActiveExamFilter ? (
+                      <button
+                        type="button"
+                        onClick={resetExamFilters}
+                        className="rounded-lg px-2 py-0.5 text-xs font-semibold text-gold-deep transition hover:bg-teal-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50"
+                      >
+                        Đặt lại
+                      </button>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+
+              {published.length > 0 ? (
+                <div className="mt-3 space-y-2 rounded-2xl border border-gold/30 bg-paper p-3">
+                  <div className="relative">
+                    <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-soft" />
+                    <Input
+                      type="search"
+                      aria-label="Tìm đề theo tên, mã đề hoặc part"
+                      value={examQuery}
+                      onChange={(e) => setExamQuery(e.target.value)}
+                      placeholder="Tìm theo tên, mã đề hoặc part…"
+                      className="pl-9 pr-9 text-sm [&::-webkit-search-cancel-button]:hidden"
+                    />
+                    {examQuery ? (
+                      <button
+                        type="button"
+                        aria-label="Xóa từ khóa tìm kiếm"
+                        onClick={() => setExamQuery('')}
+                        className="absolute top-1/2 right-2 flex size-7 -translate-y-1/2 items-center justify-center rounded-full text-ink-soft transition hover:bg-paper-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50"
+                      >
+                        <X className="size-3.5" />
+                      </button>
+                    ) : null}
+                  </div>
+
+                  <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+                    <div
+                      role="group"
+                      aria-label="Lọc theo kỹ năng"
+                      className="inline-flex h-10 shrink-0 items-center gap-1 rounded-xl border border-ink/15 bg-cream p-1"
+                    >
+                      <button
+                        type="button"
+                        aria-pressed={skillFilter === 'ALL'}
+                        onClick={() => {
+                          setSkillFilter('ALL')
+                          setPartFilter((prev) => reconcilePartFilter(published, 'ALL', prev))
+                        }}
+                        className={`inline-flex h-full items-center justify-center rounded-lg px-3 text-sm font-semibold leading-none transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50 ${
+                          skillFilter === 'ALL' ? 'bg-button text-button-ink' : 'text-ink-soft hover:text-ink'
+                        }`}
+                      >
+                        Tất cả
+                      </button>
+                      {skillOptions.map((s) => (
+                        <button
+                          key={s.code}
+                          type="button"
+                          aria-pressed={skillFilter === s.code}
+                          onClick={() => {
+                            setSkillFilter(s.code)
+                            setPartFilter((prev) => reconcilePartFilter(published, s.code, prev))
+                          }}
+                          className={`inline-flex h-full items-center justify-center rounded-lg px-3 text-sm font-semibold leading-none transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50 ${
+                            skillFilter === s.code ? 'bg-button text-button-ink' : 'text-ink-soft hover:text-ink'
+                          }`}
+                        >
+                          {s.name}
+                        </button>
+                      ))}
+                    </div>
+
+                    <SelectMenu
+                      ariaLabel="Lọc theo Part"
+                      value={activePartFilter}
+                      highlighted={activePartFilter !== 'ALL'}
+                      className="min-w-[11rem] flex-1"
+                      menuClassName="right-0 w-auto"
+                      options={[
+                        {
+                          value: 'ALL',
+                          label:
+                            skillFilter === 'LISTENING'
+                              ? 'Tất cả Part (Listening)'
+                              : skillFilter === 'READING'
+                                ? 'Tất cả Part (Reading)'
+                                : 'Tất cả các Part',
+                        },
+                        ...partOptions.map((part) => ({
+                          value: part.code,
+                          label: part.name,
+                          description: part.description,
+                        })),
+                      ]}
+                      onChange={setPartFilter}
+                    />
+                  </div>
+                </div>
+              ) : null}
+            </div>
+
+            <div className="ux-scroll mt-3 min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
+              {exams.isPending ? <p className="text-sm text-ink-soft">Đang tải ngân hàng…</p> : null}
+              {published.length === 0 && !exams.isPending ? (
+                <p className="text-sm text-ink-soft">
+                  Chưa có đề xuất bản.{' '}
+                  <Link to="/admin/exams" className="text-gold-deep">
+                    Vào kho đề để import
+                  </Link>
+                  .
+                </p>
+              ) : null}
+              {published.length > 0 && filteredExams.length === 0 ? (
+                <div className="flex min-h-40 flex-col items-center justify-center rounded-2xl border border-dashed border-gold/40 bg-paper/70 p-5 text-center">
+                  <p className="text-sm text-ink-soft">Không tìm thấy đề phù hợp với từ khóa hoặc bộ lọc đang chọn.</p>
+                  <Button type="button" variant="paper" className="mt-3" onClick={resetExamFilters}>
+                    Xóa bộ lọc
+                  </Button>
+                </div>
+              ) : null}
+              {filteredExams.map((e) => (
+                <ExamPick
+                  key={e.id}
+                  exam={e}
+                  selected={examId === e.id}
+                  partCodes={examId === e.id ? partCodes : []}
+                  onSelect={setExamId}
+                  onParts={setPartCodes}
+                  onWhole={() => assignWhole(e)}
+                />
+              ))}
+            </div>
+          </Card>
+        </div>
 
         <Card className="p-5">
           <h2 className="serif text-2xl">2. Thông tin giao bài</h2>
