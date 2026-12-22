@@ -24,14 +24,14 @@ export type PetStageDef = {
 export type PetSpeciesDef = {
   id: string
   rarity: PetRarity
-  element: 'leaf' | 'earth' | 'wind' | 'water' | 'fire' | 'jade' | 'thunder' | 'frost' | 'crimson' | 'solar' | 'phoenix' | 'aether'
+  element: 'leaf' | 'earth' | 'wind' | 'moss' | 'sakura' | 'water' | 'fire' | 'jade' | 'coral' | 'glacier' | 'thunder' | 'frost' | 'crimson' | 'lunar' | 'nocturne' | 'solar' | 'phoenix' | 'aether' | 'astral' | 'volt'
   palette: { primary: string; secondary: string; accent: string; glow: string }
   stages: readonly [PetStageDef, PetStageDef, PetStageDef]
 }
 
-/** 12 species (3 per rarity × 3 growth stages = 36 3D forms). */
+/** 20 species (5 per rarity × 3 growth stages = 60 3D forms). */
 export const PET_SPECIES = [
-  // COMMON (3)
+  // COMMON (5)
   {
     id: 'sprout-slime',
     rarity: 'COMMON',
@@ -65,7 +65,29 @@ export const PET_SPECIES = [
       { stage: 3, name: 'Đại Bàng Bão Tố', title: 'Tiến hóa tối thượng' },
     ],
   },
-  // RARE (3)
+  {
+    id: 'moss-turtle',
+    rarity: 'COMMON',
+    element: 'moss',
+    palette: { primary: '#65a30d', secondary: '#bef264', accent: '#3f6212', glow: 'rgba(101,163,13,0.28)' },
+    stages: [
+      { stage: 1, name: 'Rùa Rêu Con', title: 'Sơ sinh' },
+      { stage: 2, name: 'Rùa Đảo Hoa', title: 'Trưởng thành' },
+      { stage: 3, name: 'Huyền Quy Cổ Lâm', title: 'Tiến hóa tối thượng' },
+    ],
+  },
+  {
+    id: 'sakura-bunny',
+    rarity: 'COMMON',
+    element: 'sakura',
+    palette: { primary: '#ec4899', secondary: '#fbcfe8', accent: '#be185d', glow: 'rgba(236,72,153,0.28)' },
+    stages: [
+      { stage: 1, name: 'Thỏ Anh Đào', title: 'Sơ sinh' },
+      { stage: 2, name: 'Thỏ Hoa Xuân', title: 'Trưởng thành' },
+      { stage: 3, name: 'Linh Thỏ Bách Hoa', title: 'Tiến hóa tối thượng' },
+    ],
+  },
+  // RARE (5)
   {
     id: 'aqua-otter',
     rarity: 'RARE',
@@ -99,7 +121,29 @@ export const PET_SPECIES = [
       { stage: 3, name: 'Hiền Triết Cổ Thư', title: 'Tiến hóa tối thượng' },
     ],
   },
-  // EPIC (3)
+  {
+    id: 'coral-axolotl',
+    rarity: 'RARE',
+    element: 'coral',
+    palette: { primary: '#f43f5e', secondary: '#fda4af', accent: '#be123c', glow: 'rgba(244,63,94,0.32)' },
+    stages: [
+      { stage: 1, name: 'Kỳ Nhông Hồng Ngọc', title: 'Sơ sinh' },
+      { stage: 2, name: 'Thủy Long Ngọc Trai', title: 'Trưởng thành' },
+      { stage: 3, name: 'Hải Thần San Hô', title: 'Tiến hóa tối thượng' },
+    ],
+  },
+  {
+    id: 'baby-glacier-cub',
+    rarity: 'RARE',
+    element: 'glacier',
+    palette: { primary: '#38bdf8', secondary: '#e0f2fe', accent: '#0369a1', glow: 'rgba(56,189,248,0.32)' },
+    stages: [
+      { stage: 1, name: 'Gấu Băng Nhỏ', title: 'Sơ sinh' },
+      { stage: 2, name: 'Gấu Tuyết Pha Lê', title: 'Trưởng thành' },
+      { stage: 3, name: 'Băng Hùng Bắc Cực', title: 'Tiến hóa tối thượng' },
+    ],
+  },
+  // EPIC (5)
   {
     id: 'thunder-lynx',
     rarity: 'EPIC',
@@ -133,7 +177,29 @@ export const PET_SPECIES = [
       { stage: 3, name: 'Hoàng Kim Điểu Sư', title: 'Tiến hóa tối thượng' },
     ],
   },
-  // LEGENDARY (3)
+  {
+    id: 'lunar-wolf',
+    rarity: 'EPIC',
+    element: 'lunar',
+    palette: { primary: '#6d28d9', secondary: '#ddd6fe', accent: '#4c1d95', glow: 'rgba(109,40,217,0.36)' },
+    stages: [
+      { stage: 1, name: 'Sói Trăng Con', title: 'Sơ sinh' },
+      { stage: 2, name: 'Lang Nguyệt Bạc', title: 'Trưởng thành' },
+      { stage: 3, name: 'Nguyệt Thần Thương Lang', title: 'Tiến hóa tối thượng' },
+    ],
+  },
+  {
+    id: 'nocturne-owl',
+    rarity: 'EPIC',
+    element: 'nocturne',
+    palette: { primary: '#7c3aed', secondary: '#c4b5fd', accent: '#4c1d95', glow: 'rgba(124,58,237,0.36)' },
+    stages: [
+      { stage: 1, name: 'Cú Đêm Non', title: 'Sơ sinh' },
+      { stage: 2, name: 'Cú Tinh Tú', title: 'Trưởng thành' },
+      { stage: 3, name: 'Dạ Thần Ảo Ảnh', title: 'Tiến hóa tối thượng' },
+    ],
+  },
+  // LEGENDARY (5)
   {
     id: 'solar-dragon',
     rarity: 'LEGENDARY',
@@ -165,6 +231,28 @@ export const PET_SPECIES = [
       { stage: 1, name: 'Kỳ Lân Sơ Sinh', title: 'Sơ sinh' },
       { stage: 2, name: 'Bạch Kỳ Lân', title: 'Trưởng thành' },
       { stage: 3, name: 'Thánh Thú Kỳ Lân', title: 'Tiến hóa tối thượng' },
+    ],
+  },
+  {
+    id: 'astral-pegasus',
+    rarity: 'LEGENDARY',
+    element: 'astral',
+    palette: { primary: '#4f46e5', secondary: '#e0e7ff', accent: '#312e81', glow: 'rgba(79,70,229,0.42)' },
+    stages: [
+      { stage: 1, name: 'Thiên Mã Non', title: 'Sơ sinh' },
+      { stage: 2, name: 'Tinh Vân Thiên Mã', title: 'Trưởng thành' },
+      { stage: 3, name: 'Thái Cổ Tinh Mã', title: 'Tiến hóa tối thượng' },
+    ],
+  },
+  {
+    id: 'volt-drake',
+    rarity: 'LEGENDARY',
+    element: 'volt',
+    palette: { primary: '#2563eb', secondary: '#fde047', accent: '#1e3a8a', glow: 'rgba(37,99,235,0.42)' },
+    stages: [
+      { stage: 1, name: 'Ấu Long Sấm Sét', title: 'Sơ sinh' },
+      { stage: 2, name: 'Lôi Long Giáp Vàng', title: 'Trưởng thành' },
+      { stage: 3, name: 'Lôi Đế Thần Long', title: 'Tiến hóa tối thượng' },
     ],
   },
 ] as const satisfies readonly PetSpeciesDef[]

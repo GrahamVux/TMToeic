@@ -14,7 +14,7 @@ import { Link } from 'react-router-dom'
 import { useStudyOverview } from '@/features/study/study.queries'
 import { PetModelViewer } from '@/features/pets/PetModelViewer'
 import { usePetState } from '@/features/pets/pets.queries'
-import { getPetSpeciesDef } from '@toeic/shared'
+import { PET_SPECIES, getPetSpeciesDef } from '@toeic/shared'
 import { DailyGoalsCard } from './DailyGoalsCard'
 import { useDashboard } from './dashboard.queries'
 
@@ -73,7 +73,7 @@ export function DashboardPage() {
                       {pet.data.activePet.nickname || getPetSpeciesDef(pet.data.activePet.speciesId).stages[pet.data.activePet.displayStage - 1].name}
                     </h2>
                     <p className="text-xs text-ink-soft">
-                      Lv.{pet.data.activePet.level} · Bậc {pet.data.activePet.stage}/3 · Bộ sưu tập {pet.data.pets.length}/12
+                      Lv.{pet.data.activePet.level} · Bậc {pet.data.activePet.stage}/3 · Bộ sưu tập {pet.data.pets.length}/{PET_SPECIES.length}
                     </p>
                   </>
                 ) : (

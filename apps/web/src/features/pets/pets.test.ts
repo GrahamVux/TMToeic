@@ -1,4 +1,5 @@
 import {
+  PET_RARITIES,
   PET_SPECIES,
   applyPetXp,
   effectivePetDisplayStage,
@@ -10,11 +11,14 @@ import {
 import { describe, expect, it } from 'vitest'
 
 describe('Pet domain rules', () => {
-  it('defines 12 species with 3 growth stages each (36 3D forms)', () => {
-    expect(PET_SPECIES).toHaveLength(12)
+  it('defines 20 species (5 per rarity) with 3 growth stages each (60 3D forms)', () => {
+    expect(PET_SPECIES).toHaveLength(20)
+    for (const rarity of PET_RARITIES) {
+      expect(PET_SPECIES.filter((sp) => sp.rarity === rarity)).toHaveLength(5)
+    }
     const filenames = PET_SPECIES.flatMap((sp) => sp.stages.map((st) => petModelFilename(sp.id, st.stage)))
-    expect(filenames).toHaveLength(36)
-    expect(new Set(filenames).size).toBe(36)
+    expect(filenames).toHaveLength(60)
+    expect(new Set(filenames).size).toBe(60)
   })
 
   it('levels up pets cleanly and caps at level 50', () => {

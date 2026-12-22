@@ -42,7 +42,7 @@
 <body>
   <aside>
     <div class="top">
-      <h1>3D Pet Viewer (36 mẫu)</h1>
+      <h1>3D Pet Viewer (60 mẫu)</h1>
       <div class="tabs">
         <button id="tab-colored" class="active" type="button">Đã tô màu (models/)</button>
         <button id="tab-raw" type="button">Chưa màu (models-raw/)</button>
@@ -67,15 +67,29 @@
   </main>
   <script type="module">
     const SPECIES = [
-      'aqua-otter', 'ember-fox', 'jade-owl',
-      'sprout-slime', 'pebble-pup', 'cloud-chick',
-      'thunder-lynx', 'frost-stag', 'crimson-griffin',
-      'solar-dragon', 'celestial-phoenix', 'aether-qilin',
+      'sprout-slime', 'pebble-pup', 'cloud-chick', 'moss-turtle', 'sakura-bunny',
+      'aqua-otter', 'ember-fox', 'jade-owl', 'coral-axolotl', 'baby-glacier-cub',
+      'thunder-lynx', 'frost-stag', 'crimson-griffin', 'lunar-wolf', 'nocturne-owl',
+      'solar-dragon', 'celestial-phoenix', 'aether-qilin', 'astral-pegasus', 'volt-drake',
     ]
     const ALL = SPECIES.flatMap((s) => [1, 2, 3].map((st) => `${s}-stage-${st}`))
     let mode = 'colored'
     let coloredSet = new Set()
     let activeName = null
+
+    function attachPngFallback(img, baseUrl, onFinalError) {
+      delete img.dataset.retriedPng
+      img.onerror = () => {
+        if (!img.dataset.retriedPng) {
+          img.dataset.retriedPng = '1'
+          img.src = `${baseUrl}.png`
+        } else {
+          img.onerror = null
+          if (onFinalError) onFinalError()
+        }
+      }
+      img.src = `${baseUrl}.jpg`
+    }
 
     async function init() {
       try {
@@ -95,7 +109,13 @@
         const btn = document.createElement('button')
         btn.type = 'button'
         btn.className = 'item' + (name === activeName ? ' active' : '')
-        btn.innerHTML = `<img src="/pets/images/${name}.jpg" loading="lazy" alt="" /><span>${name}</span>`
+        const img = document.createElement('img')
+        img.loading = 'lazy'
+        img.alt = ''
+        attachPngFallback(img, `/pets/images/${name}`)
+        const label = document.createElement('span')
+        label.textContent = name
+        btn.append(img, label)
         btn.onclick = () => select(name)
         listEl.appendChild(btn)
       }
@@ -106,14 +126,16 @@
       const folder = mode === 'colored' ? 'models' : 'models-raw'
       document.getElementById('title').textContent = `${name}.glb (${folder}/)`
       document.getElementById('viewer').setAttribute('src', `/pets/${folder}/${name}.glb`)
-      document.getElementById('ref-img').setAttribute('src', `/pets/images/${name}.jpg`)
+      attachPngFallback(document.getElementById('ref-img'), `/pets/images/${name}`)
       const mvImg = document.getElementById('mv-img')
       const mvLbl = document.getElementById('mv-label')
       mvImg.style.display = 'none'
       mvLbl.style.display = 'none'
       mvImg.onload = () => { mvImg.style.display = 'block'; mvLbl.style.display = 'block' }
-      mvImg.onerror = () => { mvImg.style.display = 'none'; mvLbl.style.display = 'none' }
-      mvImg.src = `/pets/multiview/${name}.jpg`
+      attachPngFallback(mvImg, `/pets/multiview/${name}`, () => {
+        mvImg.style.display = 'none'
+        mvLbl.style.display = 'none'
+      })
       renderList()
     }
 

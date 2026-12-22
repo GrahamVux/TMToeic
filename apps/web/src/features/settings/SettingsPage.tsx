@@ -13,7 +13,7 @@ import { useSetStudentTheme, useUpdateProfile } from '@/features/site/site.queri
 import { ApiError } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { useNotifyPrefs, type NotifyKind } from '@/lib/notify-prefs'
-import { GOAL_TRACK_BOUNDS, GOAL_TRACKS, THEME_PRESETS, formatGoal, getPetSpeciesDef, remainingToGoal, resolveThemePreset, type GoalDto, type GoalTrack, type ThemePresetId } from '@toeic/shared'
+import { GOAL_TRACK_BOUNDS, GOAL_TRACKS, PET_SPECIES, THEME_PRESETS, formatGoal, getPetSpeciesDef, remainingToGoal, resolveThemePreset, type GoalDto, type GoalTrack, type ThemePresetId } from '@toeic/shared'
 import { Check, Lock, Palette, Sparkles } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
@@ -178,7 +178,7 @@ export function SettingsPage() {
                 ) : (
                   <span>Chưa có Pet đồng hành.</span>
                 )}
-                <span>Bộ sưu tập: {petState.data.pets.length}/12</span>
+                <span>Bộ sưu tập: {petState.data.pets.length}/{PET_SPECIES.length}</span>
               </div>
             </div>
             <Link to="/pets" className="rounded-full bg-button px-4 py-2 text-xs font-semibold text-button-ink">
