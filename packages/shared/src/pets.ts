@@ -24,12 +24,12 @@ export type PetStageDef = {
 export type PetSpeciesDef = {
   id: string
   rarity: PetRarity
-  element: 'leaf' | 'earth' | 'wind' | 'moss' | 'sakura' | 'water' | 'fire' | 'jade' | 'coral' | 'glacier' | 'thunder' | 'frost' | 'crimson' | 'lunar' | 'nocturne' | 'solar' | 'phoenix' | 'aether' | 'astral' | 'volt'
+  element: 'leaf' | 'earth' | 'wind' | 'moss' | 'sakura' | 'water' | 'fire' | 'jade' | 'coral' | 'glacier' | 'thunder' | 'frost' | 'crimson' | 'lunar' | 'nocturne' | 'solar' | 'phoenix' | 'aether' | 'astral' | 'volt' | 'amber' | 'nebula'
   palette: { primary: string; secondary: string; accent: string; glow: string }
   stages: readonly [PetStageDef, PetStageDef, PetStageDef]
 }
 
-/** 20 species (5 per rarity × 3 growth stages = 60 3D forms). */
+/** 22 species × 3 growth stages = 66 3D forms. */
 export const PET_SPECIES = [
   // COMMON (5)
   {
@@ -87,7 +87,7 @@ export const PET_SPECIES = [
       { stage: 3, name: 'Linh Thỏ Bách Hoa', title: 'Tiến hóa tối thượng' },
     ],
   },
-  // RARE (5)
+  // RARE (6)
   {
     id: 'aqua-otter',
     rarity: 'RARE',
@@ -143,7 +143,18 @@ export const PET_SPECIES = [
       { stage: 3, name: 'Băng Hùng Bắc Cực', title: 'Tiến hóa tối thượng' },
     ],
   },
-  // EPIC (5)
+  {
+    id: 'amber-bear',
+    rarity: 'RARE',
+    element: 'amber',
+    palette: { primary: '#d97706', secondary: '#fde68a', accent: '#92400e', glow: 'rgba(217,119,6,0.32)' },
+    stages: [
+      { stage: 1, name: 'Gấu Mật Con', title: 'Sơ sinh' },
+      { stage: 2, name: 'Gấu Hổ Phách', title: 'Trưởng thành' },
+      { stage: 3, name: 'Thần Hùng Hổ Phách', title: 'Tiến hóa tối thượng' },
+    ],
+  },
+  // EPIC (6)
   {
     id: 'thunder-lynx',
     rarity: 'EPIC',
@@ -197,6 +208,17 @@ export const PET_SPECIES = [
       { stage: 1, name: 'Cú Đêm Non', title: 'Sơ sinh' },
       { stage: 2, name: 'Cú Tinh Tú', title: 'Trưởng thành' },
       { stage: 3, name: 'Dạ Thần Ảo Ảnh', title: 'Tiến hóa tối thượng' },
+    ],
+  },
+  {
+    id: 'nebula-cat',
+    rarity: 'EPIC',
+    element: 'nebula',
+    palette: { primary: '#4f46e5', secondary: '#a5f3fc', accent: '#312e81', glow: 'rgba(79,70,229,0.36)' },
+    stages: [
+      { stage: 1, name: 'Mèo Tinh Vân', title: 'Sơ sinh' },
+      { stage: 2, name: 'Linh Miêu Ngân Hà', title: 'Trưởng thành' },
+      { stage: 3, name: 'Tinh Thần Miêu Vương', title: 'Tiến hóa tối thượng' },
     ],
   },
   // LEGENDARY (5)

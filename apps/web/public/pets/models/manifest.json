@@ -3,6 +3,9 @@
     "aether-qilin-stage-1.glb",
     "aether-qilin-stage-2.glb",
     "aether-qilin-stage-3.glb",
+    "amber-bear-stage-1.glb",
+    "amber-bear-stage-2.glb",
+    "amber-bear-stage-3.glb",
     "aqua-otter-stage-1.glb",
     "aqua-otter-stage-2.glb",
     "aqua-otter-stage-3.glb",
@@ -39,6 +42,9 @@
     "moss-turtle-stage-1.glb",
     "moss-turtle-stage-2.glb",
     "moss-turtle-stage-3.glb",
+    "nebula-cat-stage-1.glb",
+    "nebula-cat-stage-2.glb",
+    "nebula-cat-stage-3.glb",
     "nocturne-owl-stage-1.glb",
     "nocturne-owl-stage-2.glb",
     "nocturne-owl-stage-3.glb",
@@ -56,11 +62,10 @@
     "sprout-slime-stage-3.glb",
     "thunder-lynx-stage-1.glb",
     "thunder-lynx-stage-2.glb",
-    "thunder-lynx-stage-3.glb"
-  ],
-  "rawModels": [
+    "thunder-lynx-stage-3.glb",
     "volt-drake-stage-1.glb",
     "volt-drake-stage-2.glb",
     "volt-drake-stage-3.glb"
-  ]
+  ],
+  "rawModels": []
 }
