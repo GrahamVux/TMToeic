@@ -1,8 +1,8 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { classifyEtsPath, type AssetRole } from '../assets/ets-layout'
-import { entryBuffer, openZip, readAllEntries, unzipBuffer } from '../scripts/zip-util'
+import { classifyEtsPath, type AssetRole } from './ets-layout'
+import { entryBuffer, openZip, readAllEntries, unzipBuffer } from './zip-util'
 
 export type SourceFile = { name: string; role: AssetRole; data: Buffer; ext: string }
 
