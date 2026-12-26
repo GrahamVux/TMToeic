@@ -5,7 +5,7 @@ import { Modal } from '@/components/ui/Modal'
 import { Card, Input } from '@/components/ui/Primitives'
 import { QueryErrorRedirect } from '@/features/errors/ErrorPages'
 import { useStaffHonor } from '@/features/progress/progress.queries'
-import { useStudents } from '@/features/teacher/users.queries'
+import { useStudents } from '@/features/teacher/users/users.queries'
 import { ApiError } from '@/lib/api'
 import {
   DEFAULT_HONOR_REWARD_CONFIG,

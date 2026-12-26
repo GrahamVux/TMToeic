@@ -15,6 +15,7 @@
     "dev:web": "node packages/shared/scripts/sync-dist.mjs && concurrently -n shared,web -c yellow,green \"npm run watch -w @toeic/shared\" \"npm run dev -w @toeic/web\"",
     "dev:api": "node packages/shared/scripts/sync-dist.mjs && concurrently -n shared,api -c yellow,blue \"npm run watch -w @toeic/shared\" \"npm run start:dev -w @toeic/api\"",
     "build": "npm run build -w @toeic/shared && npm run build -w @toeic/api && npm run build -w @toeic/web",
+    "typecheck": "npm run build -w @toeic/shared && npm run typecheck -w @toeic/api && npm run typecheck -w @toeic/web",
     "test": "npm run build -w @toeic/shared && npm run test -w @toeic/api && npm run test -w @toeic/web",
     "lint": "npm run lint -w @toeic/web",
     "db:generate": "npm run db:generate -w @toeic/api",

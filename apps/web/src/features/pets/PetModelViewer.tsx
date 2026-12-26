@@ -13,9 +13,7 @@ import {
 } from '@toeic/shared'
 import { useEffect, useState } from 'react'
 
-type ModelManifest = { painted: Set<string>; raw: Set<string> }
-
-let manifestPromise: Promise<ModelManifest> | null = null
+let manifestPromise: Promise<Set<string>> | null = null
 let modelViewerLoaded = false
 
 function toStringSet(arr: unknown): Set<string> {
@@ -23,16 +21,16 @@ function toStringSet(arr: unknown): Set<string> {
   return new Set(arr.filter((x): x is string => typeof x === 'string'))
 }
 
-function loadModelManifest(): Promise<ModelManifest> {
+function loadModelManifest(): Promise<Set<string>> {
   if (!manifestPromise) {
     manifestPromise = fetch('/pets/models/manifest.json')
       .then(async (res) => {
         const ct = res.headers.get('content-type') ?? ''
-        if (!res.ok || !ct.includes('json')) return { painted: new Set<string>(), raw: new Set<string>() }
-        const data = (await res.json()) as { models?: unknown; rawModels?: unknown }
-        return { painted: toStringSet(data.models), raw: toStringSet(data.rawModels) }
+        if (!res.ok || !ct.includes('json')) return new Set<string>()
+        const data = (await res.json()) as { models?: unknown }
+        return toStringSet(data.models)
       })
-      .catch(() => ({ painted: new Set<string>(), raw: new Set<string>() }))
+      .catch(() => new Set<string>())
   }
   return manifestPromise
 }
@@ -66,11 +64,7 @@ export function PetModelViewer({
     let alive = true
     void loadModelManifest().then((manifest) => {
       if (!alive) return
-      const src = manifest.painted.has(filename)
-        ? petModelUrl(species.id, stage)
-        : manifest.raw.has(filename)
-          ? `/pets/models-raw/${filename}`
-          : null
+      const src = manifest.has(filename) ? petModelUrl(species.id, stage) : null
       setModelSrc(src)
       if (src && !modelViewerLoaded) {
         void import('@google/model-viewer').then(() => {
@@ -144,7 +138,7 @@ export function PetModelViewer({
           disable-zoom={!interactive ? true : undefined}
           rotation-per-second={!interactive ? '24deg' : undefined}
           shadow-intensity={interactive ? '1' : '0.6'}
-          exposure={modelSrc.includes('/models-raw/') ? '1.05' : '1'}
+          exposure="1"
           interaction-prompt="none"
           className={cn('relative z-10 h-full w-full', !interactive && 'pointer-events-none')}
         />

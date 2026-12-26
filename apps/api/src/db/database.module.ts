@@ -5,10 +5,11 @@ import { migrate as migratePglite } from 'drizzle-orm/pglite/migrator'
 import { drizzle as drizzlePg } from 'drizzle-orm/node-postgres'
 import { migrate as migratePg } from 'drizzle-orm/node-postgres/migrator'
 import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core'
-import { mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { Pool } from 'pg'
 import { APP_CONFIG, type AppConfig } from '../config/app-config'
+import { acquirePgliteLock, resetPgliteWal } from './pglite-recovery'
 import * as schema from './schema'
 import { seedReferenceData } from './seed'
 
@@ -27,6 +28,8 @@ export type DbHandle = { db: Db; close: () => Promise<void>; kind: 'postgres' | 
 export async function createDb(config: Pick<AppConfig, 'databaseUrl' | 'pgliteDir' | 'autoMigrate' | 'isProd'>): Promise<DbHandle> {
   let handle: DbHandle
   let migrateFn: () => Promise<void>
+  let diskPgliteClient: PGlite | null = null
+  let releaseLock: (() => void) | null = null
 
   if (config.databaseUrl) {
     const pool = new Pool({
@@ -44,18 +47,58 @@ export async function createDb(config: Pick<AppConfig, 'databaseUrl' | 'pgliteDi
     } else {
       const dir = resolve(config.pgliteDir)
       mkdirSync(dir, { recursive: true })
-      client = new PGlite(dir)
+      releaseLock = await acquirePgliteLock(dir)
+      try {
+        client = new PGlite(dir)
+        try {
+          await client.waitReady
+        } catch (openErr) {
+          await client.close().catch(() => {})
+          if (!existsSync(join(dir, 'PG_VERSION'))) {
+            throw openErr
+          }
+          logger.warn(`PGlite failed to open "${dir}" (${openErr instanceof Error ? openErr.message : String(openErr)}). Running WAL checkpoint recovery.`)
+          resetPgliteWal(dir)
+          client = new PGlite(dir)
+          await client.waitReady
+        }
+        diskPgliteClient = client
+      } catch (err) {
+        releaseLock()
+        throw err
+      }
     }
     const db = drizzlePglite(client, { schema })
-    handle = { db: db as unknown as Db, close: () => client.close(), kind: 'pglite' }
+    handle = {
+      db: db as unknown as Db,
+      close: async () => {
+        try {
+          if (diskPgliteClient) {
+            await diskPgliteClient.exec('CHECKPOINT').catch(() => {})
+          }
+          await client.close()
+        } finally {
+          releaseLock?.()
+        }
+      },
+      kind: 'pglite',
+    }
     migrateFn = () => migratePglite(db, { migrationsFolder: MIGRATIONS_FOLDER })
   }
 
-  if (config.autoMigrate) {
-    logger.log(`Running migrations (${handle.kind})`)
-    await migrateFn()
+  try {
+    if (config.autoMigrate) {
+      logger.log(`Running migrations (${handle.kind})`)
+      await migrateFn()
+    }
+    await seedReferenceData(handle.db)
+    if (diskPgliteClient) {
+      await diskPgliteClient.exec('CHECKPOINT')
+    }
+  } catch (err) {
+    await handle.close().catch(() => {})
+    throw err
   }
-  await seedReferenceData(handle.db)
   return handle
 }
 
