@@ -1,5 +1,6 @@
 import { Button, buttonClasses } from '@/components/ui/Button'
 import { CornerNotice, flashNotice, type CornerNoticeState } from '@/components/ui/CornerNotice'
+import { InlineLoading } from '@/components/ui/LoadingScreen'
 import { Modal } from '@/components/ui/Modal'
 import { Card } from '@/components/ui/Primitives'
 import { ApiError } from '@/lib/api'
@@ -45,6 +46,7 @@ export function DailyGoalsCard() {
   if (isPending) {
     return (
       <Card className="p-6" aria-busy="true" aria-label="Đang tải mục tiêu hôm nay">
+        <InlineLoading size="xs" message="Đang tải mục tiêu hôm nay…" className="mb-4" />
         <div className="space-y-4 animate-pulse">
           <div className="space-y-2">
             <div className="h-3 w-32 rounded-full bg-paper-2" />
@@ -369,7 +371,7 @@ function GoalForm({ data, onClose, onSaved }: { data: DailyGoalsDto; onClose: ()
         <Button variant="ghost" disabled={save.isPending} onClick={onClose}>
           Hủy
         </Button>
-        <Button disabled={save.isPending} onClick={() => void submit()}>
+        <Button loading={save.isPending} onClick={() => void submit()}>
           {save.isPending ? 'Đang lưu…' : 'Lưu mục tiêu'}
         </Button>
       </div>

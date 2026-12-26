@@ -1,4 +1,5 @@
 import { useExams } from '@/features/exams/exams.queries'
+import { InlineLoading } from '@/components/ui/LoadingScreen'
 import { cn } from '@/lib/cn'
 import { Search, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -135,7 +136,11 @@ export function HeaderSearch() {
         {q.trim() ? 'Kết quả' : 'Gợi ý'}
       </p>
       <ul className="max-h-72 overflow-y-auto p-1.5">
-        {exams.isPending ? <li className="px-3 py-2 text-xs text-ink-soft">Đang tải danh sách đề thi…</li> : null}
+        {exams.isPending ? (
+          <li className="px-3 py-2">
+            <InlineLoading size="xs" message="Đang tải danh sách đề thi…" />
+          </li>
+        ) : null}
         {exams.isError ? <li className="px-3 py-2 text-xs text-danger">Không tải được danh sách đề thi.</li> : null}
         {!exams.isPending && results.length === 0 && (
           <li className="px-3 py-4 text-center text-sm text-ink-soft">Không tìm thấy “{q}”</li>

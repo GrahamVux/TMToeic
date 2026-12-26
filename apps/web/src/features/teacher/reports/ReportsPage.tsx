@@ -1,5 +1,5 @@
 import { buttonClasses } from '@/components/ui/Button'
-import { PageLoading } from '@/components/ui/LoadingScreen'
+import { InlineLoading, PageLoading } from '@/components/ui/LoadingScreen'
 import { Card, ProgressBar } from '@/components/ui/Primitives'
 import { QueryErrorRedirect } from '@/features/errors/ErrorPages'
 import { partName } from '@/features/exams/exams.queries'
@@ -50,7 +50,7 @@ export function ReportsPage() {
         <p className="mt-1 text-xs text-ink-soft">
           Tỉ lệ đúng dưới {SUPPORT_ACCURACY_BELOW}%, từ {INACTIVE_AFTER_DAYS} ngày không làm bài, hoặc bài giao đã quá hạn mà chưa nộp.
         </p>
-        {support.isPending ? <p className="mt-3 text-sm text-ink-soft">Đang tải danh sách…</p> : null}
+        {support.isPending ? <InlineLoading message="Đang tải danh sách…" className="mt-3" /> : null}
         {support.isError ? <p className="mt-3 text-sm text-coral">Không tải được danh sách học viên cần lưu tâm.</p> : null}
         {support.data ? <InactiveList items={support.data.inactive} total={support.data.inactiveCount} /> : null}
       </Card>
@@ -169,7 +169,11 @@ function ExamAnalysisPanel({ examId }: { examId: string }) {
   const [sSort, setSSort] = useState<StudentSortOption>('accuracy-asc')
 
   if (analysis.isPending) {
-    return <div className="mt-4 rounded-xl bg-paper px-4 py-3 text-xs text-ink-soft">Đang tải phân tích toàn đề…</div>
+    return (
+      <div className="mt-4 rounded-xl bg-paper px-4 py-3">
+        <InlineLoading size="xs" message="Đang tải phân tích toàn đề…" />
+      </div>
+    )
   }
   if (analysis.isError || !analysis.data) {
     return <div className="mt-4 rounded-xl bg-danger-soft px-4 py-3 text-xs text-danger">Không tải được phân tích toàn đề.</div>
@@ -418,7 +422,11 @@ function PartDetailPanel({ examId, partCode }: { examId: string; partCode: strin
   const [sSort, setSSort] = useState<StudentSortOption>('accuracy-asc')
 
   if (detail.isPending) {
-    return <div className="mx-2.5 mb-2.5 rounded-xl bg-paper px-4 py-3 text-xs text-ink-soft">Đang tải phân tích chi tiết…</div>
+    return (
+      <div className="mx-2.5 mb-2.5 rounded-xl bg-paper px-4 py-3">
+        <InlineLoading size="xs" message="Đang tải phân tích chi tiết…" />
+      </div>
+    )
   }
   if (detail.isError || !detail.data) {
     return <div className="mx-2.5 mb-2.5 rounded-xl bg-danger-soft px-4 py-3 text-xs text-danger">Không tải được phân tích cho phần này.</div>

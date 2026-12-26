@@ -89,11 +89,11 @@ function ReviewDock({
         </button>
       ))}
       {stale ? (
-        <Button type="button" variant="paper" className="mt-0 w-auto px-3 py-1.5 text-xs sm:text-sm md:mt-1 md:w-full" disabled={busy} onClick={onRecut}>
+        <Button type="button" variant="paper" className="mt-0 w-auto px-3 py-1.5 text-xs sm:text-sm md:mt-1 md:w-full" loading={busy} onClick={onRecut}>
           {busy ? 'Đang cắt…' : 'Cắt lại ảnh'}
         </Button>
       ) : null}
-      <Button type="button" className="mt-0 w-auto px-3 py-1.5 text-xs sm:text-sm md:mt-1 md:w-full" disabled={!canSave || busy} onClick={onSave}>
+      <Button type="button" className="mt-0 w-auto px-3 py-1.5 text-xs sm:text-sm md:mt-1 md:w-full" loading={busy} disabled={!canSave} onClick={onSave}>
         {busy ? 'Đang lưu…' : 'Lưu nhanh'}
       </Button>
       {showTop ? (
@@ -507,11 +507,11 @@ export function ListeningScanReview({
       <div className="flex flex-wrap justify-end gap-2">
         <Button type="button" variant="ghost" onClick={onCancel}>Hủy</Button>
         {stale ? (
-          <Button type="button" variant="paper" disabled={busy} onClick={() => void recut()}>
+          <Button type="button" variant="paper" loading={busy} onClick={() => void recut()}>
             {busy ? 'Đang cắt…' : 'Cắt lại ảnh'}
           </Button>
         ) : null}
-        <Button type="button" disabled={busy || stale || problems.length > 0} onClick={() => onSave(form)}>
+        <Button type="button" loading={busy} disabled={stale || problems.length > 0} onClick={() => onSave(form)}>
           {busy ? 'Đang lưu…' : 'Lưu đề vào ngân hàng'}
         </Button>
       </div>

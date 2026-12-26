@@ -211,7 +211,7 @@ export function FlashcardPage() {
           </p>
           <div className="mt-5 flex flex-wrap justify-center gap-3">
             <Button
-              disabled={query.isFetching}
+              loading={query.isFetching}
               onClick={() => {
                 void query.refetch().then((result) => setCards(result.data?.cards ?? []))
               }}

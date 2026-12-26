@@ -325,6 +325,7 @@ function ExcelList() {
           label={importList.isPending ? 'Đang nhập…' : 'Chọn hoặc kéo thả file .xlsx'}
           accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
           disabled={importList.isPending}
+          loading={importList.isPending}
           hint="Tối đa 8MB, 2000 từ. Tự động nhận Chủ đề & Unit nếu có."
           onFiles={(files) => {
             const file = files[0]
@@ -486,7 +487,7 @@ function NoteCard({ item, onNotice }: { item: NotebookEntryDto; onNotice: (n: Co
             <Button
               type="button"
               variant="danger"
-              disabled={remove.isPending}
+              loading={remove.isPending}
               onClick={() => {
                 void remove.mutateAsync(item.id).then(
                   () => {

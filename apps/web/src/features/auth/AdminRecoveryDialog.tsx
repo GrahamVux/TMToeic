@@ -31,12 +31,11 @@ export function AdminRecoveryDialog({ onClose, onDone }: { onClose: () => void; 
     try {
       onDone(await recoverAdmin(parsed.data))
     } catch (err) {
+      setBusy(false)
       if (err instanceof ApiError) {
         setErrors(err.fields)
         if (Object.keys(err.fields).length === 0) setFormError(err.message)
       } else setFormError('Đã có lỗi xảy ra, vui lòng thử lại.')
-    } finally {
-      setBusy(false)
     }
   }
 
@@ -70,7 +69,7 @@ export function AdminRecoveryDialog({ onClose, onDone }: { onClose: () => void; 
         {formError ? (
           <p role="alert" className="rounded-xl border border-danger/25 bg-danger-soft px-3 py-2 text-sm text-danger">{formError}</p>
         ) : null}
-        <Button className="w-full" type="submit" disabled={busy}>
+        <Button className="w-full" type="submit" loading={busy}>
           {busy ? 'Đang lưu…' : 'Đặt mật khẩu mới'}
         </Button>
       </form>

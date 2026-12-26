@@ -1,4 +1,5 @@
 import { useAuth } from '@/app/AuthContext'
+import { Spinner } from '@/components/ui/LoadingScreen'
 import { cn } from '@/lib/cn'
 import { Eye, LogOut } from 'lucide-react'
 import { useState } from 'react'
@@ -16,7 +17,7 @@ export function ViewAsBanner() {
     try {
       await stopViewAs()
       navigate('/admin/view-as', { replace: true })
-    } finally {
+    } catch {
       setLeaving(false)
     }
   }
@@ -52,7 +53,7 @@ export function ViewAsBanner() {
           onClick={() => void leave()}
           className="flex min-h-9 shrink-0 items-center gap-1.5 rounded-full bg-banner-ink px-3 py-1 text-[14px] font-semibold text-banner transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-banner-ink/80 disabled:opacity-60 lg:min-h-0 lg:px-2.5 lg:py-0.5 lg:text-[13px]"
         >
-          <LogOut className="size-3.5 lg:size-3" />
+          {leaving ? <Spinner size="xs" tone="current" /> : <LogOut className="size-3.5 lg:size-3" />}
           {leaving ? (
             'Đang thoát…'
           ) : (

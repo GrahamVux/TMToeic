@@ -185,10 +185,10 @@ export function HonorRewardConfigSection({
             <Button
               type="button"
               variant="gold"
-              disabled={isSaving}
+              loading={isSaving}
               onClick={onSave}
             >
-              <Save className="size-4" />
+              {isSaving ? null : <Save className="size-4" />}
               {isSaving ? 'Đang lưu…' : 'Lưu cấu hình thưởng'}
             </Button>
           </div>

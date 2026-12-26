@@ -805,3 +805,36 @@ html[data-theme="dark"].exam-plain :is(.ui-card, .bg-white, .bg-cream, .bg-cream
 .ux-scroll::-webkit-scrollbar-thumb:hover {
   background: var(--color-gold-deep);
 }
+
+/* GPU-composited loading spinners that keep rotating smoothly even under reduced-motion */
+@keyframes tm-spin {
+  from { transform: translate3d(0, 0, 0) rotate(0deg); }
+  to { transform: translate3d(0, 0, 0) rotate(360deg); }
+}
+
+@keyframes tm-u432-spin {
+  from { transform: translate3d(0, 0, 0) rotate(-90deg); }
+  to { transform: translate3d(0, 0, 0) rotate(270deg); }
+}
+
+.tm-spinner {
+  animation: tm-spin 0.95s linear infinite;
+  will-change: transform;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  contain: layout style paint;
+}
+
+.u432-ring.is-spinning {
+  animation: tm-u432-spin 0.95s linear infinite;
+  will-change: transform;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tm-spinner,
+  .u432-ring.is-spinning {
+    animation-duration: 2.2s;
+  }
+}

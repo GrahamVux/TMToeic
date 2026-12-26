@@ -1,5 +1,6 @@
 import { AccountAvatar } from '@/components/ui/AccountAvatar'
 import { Button, buttonClasses } from '@/components/ui/Button'
+import { InlineLoading } from '@/components/ui/LoadingScreen'
 import { Modal } from '@/components/ui/Modal'
 import { Badge, Card, Input } from '@/components/ui/Primitives'
 import { SelectMenu } from '@/components/ui/SelectMenu'
@@ -269,7 +270,7 @@ export function TeacherAccessPanel({
 
       {expanded ? (
         <>
-          {teachers.isPending ? <p className="mt-4 text-sm text-ink-soft">Đang tải…</p> : null}
+          {teachers.isPending ? <InlineLoading message="Đang tải…" className="mt-4" /> : null}
           {teachers.isError ? (
             <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-danger/25 bg-danger-soft px-3 py-2.5 text-sm text-danger" role="alert">
               <span>Không tải được danh sách giáo viên.</span>
@@ -387,7 +388,7 @@ export function TeacherAccessPanel({
             {formError ? <p role="alert" className="rounded-xl border border-danger/25 bg-danger-soft px-3 py-2 text-sm text-danger">{formError}</p> : null}
             <div className="flex justify-end gap-3 pt-1">
               <Button type="button" variant="ghost" disabled={create.isPending} onClick={() => setCreateOpen(false)}>Hủy</Button>
-              <Button type="submit" disabled={create.isPending}>{create.isPending ? 'Đang tạo…' : 'Tạo tài khoản'}</Button>
+              <Button type="submit" loading={create.isPending}>{create.isPending ? 'Đang tạo…' : 'Tạo tài khoản'}</Button>
             </div>
           </form>
         </Modal>
@@ -576,7 +577,7 @@ function TeacherDetailDialog({
                     type="button"
                     variant="gold"
                     className="px-3.5 py-1.5 text-xs"
-                    disabled={updatePerms.isPending}
+                    loading={updatePerms.isPending}
                     onClick={() => void savePermissions()}
                   >
                     {updatePerms.isPending ? 'Đang lưu…' : 'Lưu quyền'}
@@ -636,7 +637,8 @@ function TeacherDetailDialog({
                 type="button"
                 variant="paper"
                 className="h-9 px-3.5 py-1 text-xs"
-                disabled={!assignClassId || setClassTeachers.isPending}
+                loading={setClassTeachers.isPending}
+                disabled={!assignClassId}
                 onClick={() => void addToClass()}
               >
                 {setClassTeachers.isPending ? 'Đang gán…' : 'Gán lớp'}

@@ -1,5 +1,6 @@
 import { Button } from '@/components/ui/Button'
 import { CornerNotice, flashError, flashNotice, type CornerNoticeState } from '@/components/ui/CornerNotice'
+import { InlineLoading } from '@/components/ui/LoadingScreen'
 import { Card, Input } from '@/components/ui/Primitives'
 import { partName, useCreateExamBundle, useExamBundles, useExams } from '@/features/exams/exams.queries'
 import { ApiError } from '@/lib/api'
@@ -125,7 +126,7 @@ export function ExamBundlePanel() {
           {trimmedTitle && !titleOk ? <span className="mt-1 block text-xs text-coral">Tên cần từ 3 đến 200 ký tự.</span> : null}
         </label>
       </div>
-      {exams.isPending ? <p className="mt-4 text-sm text-ink-soft">Đang tải danh sách đề…</p> : null}
+      {exams.isPending ? <InlineLoading message="Đang tải danh sách đề…" className="mt-4" /> : null}
       {exams.isError ? (
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-danger/25 bg-danger-soft px-3 py-2.5 text-sm text-danger" role="alert">
           <span>Không tải được danh sách đề để ghép bộ.</span>
@@ -141,7 +142,8 @@ export function ExamBundlePanel() {
       <div className="mt-4 flex flex-wrap items-center justify-end gap-3">
         {pairTaken ? <p className="text-sm text-coral">Cặp này đã có bộ đề tổng hợp.</p> : null}
         <Button
-          disabled={create.isPending || !identityOk || !listeningId || !readingId || pairTaken}
+          loading={create.isPending}
+          disabled={!identityOk || !listeningId || !readingId || pairTaken}
           onClick={() => {
             if (!listeningId || !readingId) return
             setNotice(null)

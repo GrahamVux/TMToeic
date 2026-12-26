@@ -3,7 +3,7 @@ import { CornerNotice, flashError, flashNotice, type CornerNoticeState } from '@
 import { FilePick } from '@/components/ui/FilePick'
 import { Modal } from '@/components/ui/Modal'
 import { Badge, Card } from '@/components/ui/Primitives'
-import { PageLoading } from '@/components/ui/LoadingScreen'
+import { InlineLoading, PageLoading } from '@/components/ui/LoadingScreen'
 import { QueryErrorRedirect } from '@/features/errors/ErrorPages'
 import {
   useClearGrammarPdf,
@@ -180,7 +180,7 @@ export function AdminStudyPage() {
             <Button
               type="button"
               variant="danger"
-              disabled={removeLesson.isPending}
+              loading={removeLesson.isPending}
               onClick={() => {
                 const target = pendingDeleteLesson
                 void removeLesson.mutateAsync(target.id).then(
@@ -217,11 +217,13 @@ function VocabStagingPanel({ onNotice, onSwitchBrowse }: { onNotice: (n: CornerN
   const [rows, setRows] = useState<StagingRow[]>([])
   const [skipped, setSkipped] = useState(0)
   const [activeUnit, setActiveUnit] = useState<number | 'all'>('all')
+  const [draftRowLimit, setDraftRowLimit] = useState(100)
   const [err, setErr] = useState<string | null>(null)
 
   const namedSets = (course.data?.sets ?? []).filter((s) => s.id !== UNASSIGNED_VOCAB_SET)
   const unitList = [...new Set(rows.map((r) => r.unit))].sort((a, b) => a - b)
   const visibleRows = activeUnit === 'all' ? rows : rows.filter((r) => r.unit === activeUnit)
+  const shownDraftRows = visibleRows.slice(0, draftRowLimit)
 
   function handleFile(files: File[]) {
     const file = files[0]
@@ -235,6 +237,7 @@ function VocabStagingPanel({ onNotice, onSwitchBrowse }: { onNotice: (n: CornerN
         setSkipped(res.skipped)
         setRows(res.rows.map((r, i) => ({ ...r, key: `${Date.now()}-${i}-${Math.random()}` })))
         setActiveUnit('all')
+        setDraftRowLimit(100)
         onNotice(flashNotice(`Đã đọc ${res.rows.length} từ từ file. Kiểm tra/chỉnh sửa bên dưới trước khi đẩy DB.`))
       },
       (e) => setErr(e instanceof ApiError ? e.message : 'Không đọc được file Excel.'),
@@ -251,6 +254,7 @@ function VocabStagingPanel({ onNotice, onSwitchBrowse }: { onNotice: (n: CornerN
       ...list,
       { key: `manual-${Date.now()}-${Math.random()}`, unit, word: '', partOfSpeech: 'noun', meaning: '', example: '', status: 'NEW' },
     ])
+    setDraftRowLimit((n) => Math.max(n, visibleRows.length + 1))
   }
 
   async function pushToDb() {
@@ -349,6 +353,7 @@ function VocabStagingPanel({ onNotice, onSwitchBrowse }: { onNotice: (n: CornerN
         accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         chosen={fileName}
         disabled={preview.isPending}
+        loading={preview.isPending}
         hint="Chưa ghi vào Database ngay — bạn có thể xem theo từng Unit, sửa nghĩa/câu mẫu rồi mới bấm Đẩy vào DB."
         onFiles={handleFile}
       />
@@ -375,8 +380,9 @@ function VocabStagingPanel({ onNotice, onSwitchBrowse }: { onNotice: (n: CornerN
               <Button type="button" variant="ghost" onClick={() => { setRows([]); setFileName(null) }}>
                 Xóa bảng nháp
               </Button>
-              <Button type="button" disabled={commit.isPending} onClick={() => void pushToDb()}>
-                <Check className="size-4" /> {commit.isPending ? 'Đang lưu DB…' : `Đẩy ${rows.length} từ vào Database`}
+              <Button type="button" loading={commit.isPending} onClick={() => void pushToDb()}>
+                {commit.isPending ? null : <Check className="size-4" />}
+                {commit.isPending ? 'Đang lưu DB…' : `Đẩy ${rows.length} từ vào Database`}
               </Button>
             </div>
           </div>
@@ -385,7 +391,10 @@ function VocabStagingPanel({ onNotice, onSwitchBrowse }: { onNotice: (n: CornerN
             <button
               type="button"
               aria-pressed={activeUnit === 'all'}
-              onClick={() => setActiveUnit('all')}
+              onClick={() => {
+                setActiveUnit('all')
+                setDraftRowLimit(100)
+              }}
               className={cn(
                 'min-h-10 rounded-full px-3 py-1 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50',
                 activeUnit === 'all' ? 'bg-button text-button-ink' : 'bg-cream text-ink-soft',
@@ -400,7 +409,10 @@ function VocabStagingPanel({ onNotice, onSwitchBrowse }: { onNotice: (n: CornerN
                   key={u}
                   type="button"
                   aria-pressed={activeUnit === u}
-                  onClick={() => setActiveUnit(u)}
+                  onClick={() => {
+                    setActiveUnit(u)
+                    setDraftRowLimit(100)
+                  }}
                   className={cn(
                     'min-h-10 rounded-full px-3 py-1 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50',
                     activeUnit === u ? 'bg-button text-button-ink' : 'bg-cream text-ink-soft',
@@ -426,7 +438,7 @@ function VocabStagingPanel({ onNotice, onSwitchBrowse }: { onNotice: (n: CornerN
                 </tr>
               </thead>
               <tbody className="divide-y divide-gold/20">
-                {visibleRows.map((row) => (
+                {shownDraftRows.map((row) => (
                   <tr key={row.key} className="align-top hover:bg-paper/60">
                     <td className="px-2 py-2">
                       <input
@@ -495,6 +507,16 @@ function VocabStagingPanel({ onNotice, onSwitchBrowse }: { onNotice: (n: CornerN
               </tbody>
             </table>
           </div>
+          {visibleRows.length > draftRowLimit ? (
+            <div className="flex items-center justify-between gap-3 text-xs text-ink-soft">
+              <span>
+                Đang hiển thị {shownDraftRows.length}/{visibleRows.length} dòng.
+              </span>
+              <Button type="button" variant="paper" className="px-3 py-1.5 text-xs" onClick={() => setDraftRowLimit((n) => n + 100)}>
+                Xem thêm ({Math.min(100, visibleRows.length - draftRowLimit)} dòng)
+              </Button>
+            </div>
+          ) : null}
         </div>
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-dashed border-gold/45 bg-paper/60 px-4 py-3 text-xs text-ink-soft">
@@ -557,7 +579,7 @@ function VocabUnitBrowserPanel({ onNotice }: { onNotice: (n: CornerNoticeState) 
 
   return (
     <div className="mt-5 space-y-6">
-      {course.isPending ? <p className="text-sm text-ink-soft">Đang tải kho từ vựng…</p> : null}
+      {course.isPending ? <InlineLoading message="Đang tải kho từ vựng…" /> : null}
       {course.isError ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-danger/25 bg-danger-soft px-4 py-3 text-sm text-danger" role="alert">
           <span>Không tải được danh sách bộ từ vựng.</span>
@@ -618,7 +640,7 @@ function VocabUnitBrowserPanel({ onNotice }: { onNotice: (n: CornerNoticeState) 
           ) : null}
 
           {unitDetail.isPending ? (
-            <p className="text-sm text-ink-soft">Đang tải từ trong Unit {unitIndex}…</p>
+            <InlineLoading message={`Đang tải từ trong Unit ${unitIndex}…`} />
           ) : unitDetail.isError ? (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-danger/25 bg-danger-soft px-3 py-2.5 text-sm text-danger" role="alert">
               <span>Không tải được từ vựng trong Unit {unitIndex}.</span>
@@ -660,7 +682,7 @@ function VocabUnitBrowserPanel({ onNotice }: { onNotice: (n: CornerNoticeState) 
         </form>
         {q ? (
           search.isPending ? (
-            <p className="mt-3 text-sm text-ink-soft">Đang tìm “{q}”…</p>
+            <InlineLoading message={`Đang tìm “${q}”…`} className="mt-3" />
           ) : search.isError ? (
             <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-danger/25 bg-danger-soft px-3 py-2.5 text-sm text-danger" role="alert">
               <span>Không tìm kiếm được trong kho từ vựng.</span>
@@ -707,7 +729,7 @@ function VocabUnitBrowserPanel({ onNotice }: { onNotice: (n: CornerNoticeState) 
             <Button
               type="button"
               variant="danger"
-              disabled={removeVocab.isPending}
+              loading={removeVocab.isPending}
               onClick={() => {
                 const target = pendingDeleteWord
                 void removeVocab.mutateAsync(target.id).then(
@@ -826,6 +848,7 @@ function GrammarPdf({ lesson }: { lesson: GrammarLessonDto }) {
         label={upload.isPending ? 'Đang tải PDF…' : lesson.pdf ? 'Đổi file PDF' : 'Thêm file PDF'}
         accept=".pdf,application/pdf"
         disabled={upload.isPending}
+        loading={upload.isPending}
         chosen={lesson.pdf?.filename ?? null}
         hint="Tối đa 15MB. File mới thay file đang có."
         onFiles={(files) => {

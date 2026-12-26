@@ -1,6 +1,6 @@
 import { Button } from '@/components/ui/Button'
 import { AccountAvatar } from '@/components/ui/AccountAvatar'
-import { PageLoading } from '@/components/ui/LoadingScreen'
+import { InlineLoading, PageLoading } from '@/components/ui/LoadingScreen'
 import { Badge, Card } from '@/components/ui/Primitives'
 import { QueryErrorRedirect } from '@/features/errors/ErrorPages'
 import { partName } from '@/features/exams/exams.queries'
@@ -66,7 +66,7 @@ export function StudentDetailPage() {
 
       <h2 className="serif text-2xl">Phân tích điểm số</h2>
 
-      {progress.isPending ? <p className="text-sm text-ink-soft">Đang tải số liệu…</p> : null}
+      {progress.isPending ? <InlineLoading message="Đang tải số liệu…" /> : null}
       {progress.error ? (
         <div className="rounded-xl border border-danger/25 bg-danger-soft p-3 text-sm text-danger" role="alert">
           Không tải được số liệu học tập.
@@ -114,7 +114,7 @@ export function StudentDetailPage() {
       <section id="bai-lam">
         <h2 className="serif text-2xl">Kết quả & bài làm chi tiết</h2>
         <p className="mt-1 text-sm text-ink-soft">Mỗi lần nộp: điểm tổng, đúng/sai theo part, và từng câu học viên đã chọn.</p>
-        {sittings.isPending ? <p className="mt-3 text-sm text-ink-soft">Đang tải bài làm…</p> : null}
+        {sittings.isPending ? <InlineLoading message="Đang tải bài làm…" className="mt-3" /> : null}
         {sittings.error ? (
           <div className="mt-3 rounded-xl border border-danger/25 bg-danger-soft p-3 text-sm text-danger" role="alert">
             Không tải được danh sách bài làm.

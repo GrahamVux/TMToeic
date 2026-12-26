@@ -43,6 +43,7 @@ export function LoginPage() {
       const user = await login(parsed.data)
       navigate(user.mustChangePassword ? '/change-password' : (from ?? homePathForRole(user.role)), { replace: true })
     } catch (err) {
+      setBusy(false)
       const offline = err instanceof ApiError && (err.code === 'NETWORK' || err.status === 0 || err.status >= 500)
       if (offline) {
         setFieldError('Không kết nối được máy chủ. Hãy thử lại sau vài giây.')
@@ -53,8 +54,6 @@ export function LoginPage() {
         (LOGIN_DENIED.has(err.code) || err.status === 401 || err.status === 403 || err.status === 429)
       if (deniedLogin) setDenied(true)
       else navigate('/error', { replace: true })
-    } finally {
-      setBusy(false)
     }
   }
 
@@ -130,7 +129,7 @@ export function LoginPage() {
               {fieldError}
             </p>
           ) : null}
-          <Button className="mt-6 w-full" type="submit" disabled={busy}>
+          <Button className="mt-6 w-full" type="submit" loading={busy}>
             {busy ? 'Đang đăng nhập…' : 'Đăng nhập'}
           </Button>
           <button

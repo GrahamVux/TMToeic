@@ -1,4 +1,5 @@
 import { Button } from '@/components/ui/Button'
+import { InlineLoading } from '@/components/ui/LoadingScreen'
 import { Badge, Card } from '@/components/ui/Primitives'
 import { QueryErrorRedirect } from '@/features/errors/ErrorPages'
 import { partName, useExams, useStartAttempt } from '@/features/exams/exams.queries'
@@ -37,13 +38,12 @@ export function PartDrills({ skill, title, subtitle }: { skill: Skill; title: st
   if (exams.error) return <QueryErrorRedirect error={exams.error} />
 
   async function begin(examId: string, partCode: string) {
+    if (startingKey !== null) return
     setStartingKey(`${examId}:${partCode}`)
     try {
       const created = await start.mutateAsync({ examId, mode: 'PART_DRILL', partCodes: [partCode] })
       navigate(`/attempts/${created.id}/play`)
     } catch {
-      // shown below
-    } finally {
       setStartingKey(null)
     }
   }
@@ -85,7 +85,7 @@ export function PartDrills({ skill, title, subtitle }: { skill: Skill; title: st
           Không bắt đầu được bài luyện.
         </p>
       ) : null}
-      {exams.isPending ? <p className="text-sm text-ink-soft">Đang tải…</p> : null}
+      {exams.isPending ? <InlineLoading message="Đang tải danh sách bài luyện…" /> : null}
       {exams.data && cards.length === 0 ? <Card className="p-6 text-sm text-ink-soft">Chưa có đề nào có phần này.</Card> : null}
       {exams.data && cards.length > 0 && visible.length === 0 ? <Card className="p-6 text-sm text-ink-soft">Không có bài khớp tên hoặc part này.</Card> : null}
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -100,8 +100,8 @@ export function PartDrills({ skill, title, subtitle }: { skill: Skill; title: st
               <h2 className="mt-3 text-lg font-semibold">{partName(item.code).split(' — ')[0]}</h2>
               <p className="mt-1 text-sm text-ink-soft">{exam.title}</p>
               <div className="mt-auto pt-4">
-                <Button className="w-full" disabled={start.isPending} onClick={() => void begin(exam.id, item.code)}>
-                  <Play className="size-4" /> {busy ? 'Đang mở…' : 'Bắt đầu luyện'}
+                <Button className="w-full" loading={busy} disabled={startingKey !== null || start.isPending} onClick={() => void begin(exam.id, item.code)}>
+                  {busy ? null : <Play className="size-4" />} {busy ? 'Đang mở…' : 'Bắt đầu luyện'}
                 </Button>
               </div>
             </Card>

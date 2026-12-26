@@ -1,3 +1,4 @@
+import { Spinner } from '@/components/ui/LoadingScreen'
 import { cn } from '@/lib/cn'
 import {
   PET_RARITY_META,
@@ -11,7 +12,7 @@ import {
   type PetSpeciesId,
   type PetStage,
 } from '@toeic/shared'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 let manifestPromise: Promise<Set<string>> | null = null
 let modelViewerLoaded = false
@@ -41,6 +42,7 @@ export function PetModelViewer({
   skinId = 'none',
   size = 'md',
   interactive = true,
+  mode,
   className,
 }: {
   speciesId: PetSpeciesId | string
@@ -48,35 +50,77 @@ export function PetModelViewer({
   skinId?: PetSkinId | string
   size?: 'xs' | 'sm' | 'md' | 'lg'
   interactive?: boolean
+  mode?: '3d' | '2d'
   className?: string
 }) {
   const species = getPetSpeciesDef(speciesId)
   const skin = getPetSkinDef(skinId)
   const filename = petModelFilename(species.id, stage)
+  const use3d = (mode ?? (size === 'xs' || !interactive ? '2d' : '3d')) === '3d'
   const [modelSrc, setModelSrc] = useState<string | null>(null)
+  const [checkingManifest, setCheckingManifest] = useState(use3d)
   const [viewerReady, setViewerReady] = useState(modelViewerLoaded)
+  const [modelLoaded, setModelLoaded] = useState(false)
+  const viewerRef = useRef<HTMLElement | null>(null)
   const reducedMotion =
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
       ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
       : false
 
   useEffect(() => {
+    if (!use3d) {
+      setModelSrc(null)
+      setCheckingManifest(false)
+      setModelLoaded(false)
+      return
+    }
     let alive = true
-    void loadModelManifest().then((manifest) => {
-      if (!alive) return
-      const src = manifest.has(filename) ? petModelUrl(species.id, stage) : null
-      setModelSrc(src)
-      if (src && !modelViewerLoaded) {
-        void import('@google/model-viewer').then(() => {
-          modelViewerLoaded = true
-          if (alive) setViewerReady(true)
+    let rafId = 0
+    let timerId = 0
+    setCheckingManifest(true)
+    setModelLoaded(false)
+
+    rafId = window.requestAnimationFrame(() => {
+      timerId = window.setTimeout(() => {
+        void loadModelManifest().then((manifest) => {
+          if (!alive) return
+          const src = manifest.has(filename) ? petModelUrl(species.id, stage) : null
+          setModelSrc(src)
+          setCheckingManifest(false)
+          if (src && !modelViewerLoaded) {
+            void import('@google/model-viewer').then(() => {
+              modelViewerLoaded = true
+              if (alive) setViewerReady(true)
+            })
+          }
         })
-      }
+      }, 0)
     })
+
     return () => {
       alive = false
+      if (rafId) window.cancelAnimationFrame(rafId)
+      if (timerId) window.clearTimeout(timerId)
     }
-  }, [filename, species.id, stage])
+  }, [use3d, filename, species.id, stage])
+
+  useEffect(() => {
+    const el = viewerRef.current
+    if (!el || !use3d || !modelSrc || !viewerReady) return
+    const onLoad = () => setModelLoaded(true)
+    const onError = () => {
+      setModelSrc(null)
+      setModelLoaded(false)
+    }
+    el.addEventListener('load', onLoad)
+    el.addEventListener('error', onError)
+    return () => {
+      el.removeEventListener('load', onLoad)
+      el.removeEventListener('error', onError)
+    }
+  }, [use3d, modelSrc, viewerReady])
+
+  const show3dSpinner = use3d && (checkingManifest || (Boolean(modelSrc) && (!viewerReady || !modelLoaded)))
 
   const isMini = size === 'xs'
   const dim =
@@ -129,8 +173,13 @@ export function PetModelViewer({
         </span>
       ) : null}
 
-      {modelSrc && viewerReady ? (
+      {!use3d || !modelSrc || !viewerReady || !modelLoaded ? (
+        <ProceduralPetFigure speciesId={species.id} stage={stage} skinRing={hasSkin ? skin.ring : null} />
+      ) : null}
+
+      {use3d && modelSrc && viewerReady ? (
         <model-viewer
+          ref={viewerRef}
           src={modelSrc}
           alt={`${species.stages[stage - 1].name} (Bậc ${stage})`}
           camera-controls={interactive ? true : undefined}
@@ -140,11 +189,24 @@ export function PetModelViewer({
           shadow-intensity={interactive ? '1' : '0.6'}
           exposure="1"
           interaction-prompt="none"
-          className={cn('relative z-10 h-full w-full', !interactive && 'pointer-events-none')}
+          className={cn(
+            'relative z-10 h-full w-full transition-opacity duration-200',
+            modelLoaded ? 'opacity-100' : 'pointer-events-none absolute inset-0 opacity-0',
+            !interactive && 'pointer-events-none',
+          )}
         />
-      ) : (
-        <ProceduralPetFigure speciesId={species.id} stage={stage} skinRing={hasSkin ? skin.ring : null} />
-      )}
+      ) : null}
+
+      {show3dSpinner ? (
+        <span
+          role="status"
+          aria-label="Đang tải mô hình 3D"
+          className="pointer-events-none absolute right-2 bottom-2 z-20 inline-flex items-center gap-1.5 rounded-full border border-gold/45 bg-cream/90 px-2 py-1 text-[11px] font-semibold text-ink-soft shadow-xs"
+        >
+          <Spinner size="xs" />
+          <span>3D</span>
+        </span>
+      ) : null}
     </div>
   )
 }

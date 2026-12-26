@@ -525,7 +525,7 @@ export function StaffHonorBoards({
                       type="button"
                       variant="navy"
                       className="shrink-0 px-3 py-1 text-xs"
-                      disabled={settlingKey === key}
+                      loading={settlingKey === key}
                       onClick={() => onEarlySettle?.('class', room.classId)}
                     >
                       {settlingKey === key ? 'Đang chốt…' : 'Chốt thưởng sớm'}
@@ -556,7 +556,7 @@ export function StaffHonorBoards({
                 type="button"
                 variant="navy"
                 className="shrink-0 px-3 py-1 text-xs"
-                disabled={settlingKey === 'center'}
+                loading={settlingKey === 'center'}
                 onClick={() => onEarlySettle?.('center')}
               >
                 {settlingKey === 'center' ? 'Đang chốt…' : 'Chốt thưởng sớm'}

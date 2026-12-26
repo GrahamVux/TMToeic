@@ -16,24 +16,28 @@
     <div id="root">
       <div id="tm-splash" role="status" aria-live="polite" style="position:relative;min-height:100vh;display:grid;place-items:center;padding:32px 16px;overflow:hidden;background:radial-gradient(circle at top right,rgba(219,234,254,.8),transparent 42%),radial-gradient(circle at bottom left,rgba(234,240,251,.95),transparent 40%),#f6f8fc;color:#0f172a;font-family:Inter,ui-sans-serif,system-ui,sans-serif;text-align:center;user-select:none;cursor:default">
         <div aria-hidden="true" style="position:absolute;inset:0 0 auto 0;height:3px;background:linear-gradient(90deg,#143899,#1e3a8a,#d9232e)"></div>
-        <div id="tm-splash-card" style="position:relative;width:min(376px,90vw);min-height:376px;padding:36px 32px;border-radius:9999px;display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(255,255,255,.94);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border:2px solid rgba(219,234,254,.9);box-shadow:0 28px 80px rgba(15,23,42,.24);box-sizing:border-box">
-          <div style="width:128px;height:128px;display:grid;place-items:center;position:relative">
-            <span style="position:absolute;inset:0;border-radius:999px;border:3px solid rgba(20,56,153,.2);border-top-color:#143899;border-right-color:#d9232e;animation:toeic-spin 1.1s linear infinite"></span>
-            <img id="tm-splash-logo" src="/logo.png" alt="" width="96" height="96" style="width:96px;height:96px;padding:6px;border-radius:999px;background:#fff;object-fit:contain;box-shadow:0 10px 28px rgba(20,56,153,.22);box-sizing:border-box" />
+        <div id="tm-splash-card" style="position:relative;width:min(376px,90vw);min-height:376px;padding:36px 32px;border-radius:9999px;display:flex;flex-direction:column;align-items:center;justify-content:center;box-sizing:border-box">
+          <div id="tm-splash-card-bg" aria-hidden="true" style="position:absolute;inset:0;border-radius:9999px;background:rgba(255,255,255,.94);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border:2px solid rgba(219,234,254,.9);box-shadow:0 28px 80px rgba(15,23,42,.24);box-sizing:border-box;pointer-events:none"></div>
+          <div style="position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;justify-content:center;width:100%">
+            <div style="width:128px;height:128px;display:grid;place-items:center;position:relative">
+              <span style="position:absolute;inset:0;border-radius:999px;border:3px solid rgba(20,56,153,.2);border-top-color:#143899;border-right-color:#d9232e;animation:toeic-spin 0.95s linear infinite;will-change:transform;backface-visibility:hidden;-webkit-backface-visibility:hidden;contain:layout style paint"></span>
+              <img id="tm-splash-logo" src="/logo.png" alt="" width="96" height="96" style="width:96px;height:96px;padding:6px;border-radius:999px;background:#fff;object-fit:contain;box-shadow:0 10px 28px rgba(20,56,153,.22);box-sizing:border-box" />
+            </div>
+            <p id="tm-splash-brand" style="margin:20px 0 0;font-family:'Be Vietnam Pro',Inter,ui-sans-serif,system-ui,sans-serif;font-size:28px;font-weight:800;line-height:1.15;letter-spacing:-.02em;color:#1e3a8a">MR. MINH TOEIC</p>
+            <span id="tm-splash-slogan" style="margin-top:8px;display:inline-flex;align-items:center;border-radius:9999px;background:#d9232e;padding:4px 14px;font-size:12px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:#fff">Lớp học nội bộ</span>
+            <p id="tm-splash-msg" style="margin:16px 0 0;font-size:18px;font-weight:600;color:#1c3564">Đang mở cổng học viên…</p>
           </div>
-          <p id="tm-splash-brand" style="margin:20px 0 0;font-family:'Be Vietnam Pro',Inter,ui-sans-serif,system-ui,sans-serif;font-size:28px;font-weight:800;line-height:1.15;letter-spacing:-.02em;color:#1e3a8a">MR. MINH TOEIC</p>
-          <span id="tm-splash-slogan" style="margin-top:8px;display:inline-flex;align-items:center;border-radius:9999px;background:#d9232e;padding:4px 14px;font-size:12px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:#fff">Lớp học nội bộ</span>
-          <p id="tm-splash-msg" style="margin:16px 0 0;font-size:18px;font-weight:600;color:#1c3564">Đang mở cổng học viên…</p>
         </div>
       </div>
       <script>
         (function () {
+          window.__tmSpinOrigin = Date.now();
           try {
             var dark = localStorage.getItem('tm_color_mode') === 'dark';
             var raw = localStorage.getItem('tm_gate_bg_v1');
             var g = raw ? JSON.parse(raw) : null;
             var root = document.getElementById('tm-splash');
-            var card = document.getElementById('tm-splash-card');
+            var card = document.getElementById('tm-splash-card-bg');
             var brand = document.getElementById('tm-splash-brand');
             var msg = document.getElementById('tm-splash-msg');
             var logo = document.getElementById('tm-splash-logo');
@@ -67,7 +71,10 @@
         })();
       </script>
       <style>
-        @keyframes toeic-spin { to { transform: rotate(360deg); } }
+        @keyframes toeic-spin {
+          from { transform: translate3d(0, 0, 0) rotate(0deg); }
+          to { transform: translate3d(0, 0, 0) rotate(360deg); }
+        }
       </style>
     </div>
     <script type="module" src="/src/main.tsx"></script>

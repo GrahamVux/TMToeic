@@ -4,6 +4,7 @@ import { HeaderSearch } from '@/components/layout/HeaderSearch'
 import { NotificationBell } from '@/components/layout/NotificationBell'
 import { UserMenu } from '@/components/layout/UserMenu'
 import { DarkModeSwitch } from '@/components/ui/DarkModeSwitch'
+import { Spinner } from '@/components/ui/LoadingScreen'
 import { WardrobeProvider, useWardrobe } from '@/features/honor/WardrobeContext'
 import { useColorMode, useSite } from '@/features/site/SiteSettingsProvider'
 import { BugReportWidget } from '@/features/bugs/BugReportWidget'
@@ -176,7 +177,7 @@ function StudentShellContent({ children }: { children: ReactNode }) {
       await logout()
       setOpen(false)
       navigate('/login', { replace: true })
-    } finally {
+    } catch {
       setSigningOut(false)
     }
   }
@@ -305,6 +306,7 @@ function StudentShellContent({ children }: { children: ReactNode }) {
               avatarFrame={user?.avatarFrame}
               compactBelow="xl"
               onOpenWardrobe={openWardrobe}
+              signingOut={signingOut}
               onSignOut={() => void signOut()}
             />
 
@@ -364,12 +366,12 @@ function StudentShellContent({ children }: { children: ReactNode }) {
               <Settings className="size-4" /> Cài đặt cá nhân
             </NavLink>
             <button
-              className="mt-1 flex w-full items-center justify-center gap-2 rounded-xl bg-danger-soft/75 px-3 py-2 text-sm font-semibold text-danger transition hover:bg-danger-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50 disabled:opacity-60"
+              className="mt-1 flex w-full items-center justify-center gap-2 rounded-xl bg-danger-soft/75 px-3 py-2 text-sm font-semibold text-danger transition hover:bg-danger-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50 disabled:opacity-70"
               type="button"
               disabled={signingOut}
               onClick={() => void signOut()}
             >
-              <LogOut className="size-4" />
+              {signingOut ? <Spinner size="xs" tone="current" /> : <LogOut className="size-4" />}
               {signingOut ? 'Đang đăng xuất…' : 'Đăng xuất'}
             </button>
           </div>
@@ -472,7 +474,7 @@ function AdminShellContent({ children }: { children: ReactNode }) {
       await logout()
       setOpen(false)
       navigate('/login', { replace: true })
-    } finally {
+    } catch {
       setSigningOut(false)
     }
   }
@@ -576,6 +578,7 @@ function AdminShellContent({ children }: { children: ReactNode }) {
                 { onSelect: () => openWardrobe('frames'), label: 'Kho khung viền & Ví điểm', icon: Sparkles },
                 ...(user?.role === 'ADMIN' ? [{ to: '/admin/settings', label: 'Cài đặt hệ thống', icon: Settings }] : []),
               ]}
+              signingOut={signingOut}
               onSignOut={() => void signOut()}
             />
             <button
@@ -631,12 +634,12 @@ function AdminShellContent({ children }: { children: ReactNode }) {
               <Sparkles className="size-4 text-gold-deep" /> Kho khung viền &amp; Ví điểm
             </button>
             <button
-              className="mt-1 flex w-full items-center justify-center gap-2 rounded-xl bg-danger-soft/75 px-3 py-2.5 text-sm font-semibold text-danger transition hover:bg-danger-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50 disabled:opacity-60"
+              className="mt-1 flex w-full items-center justify-center gap-2 rounded-xl bg-danger-soft/75 px-3 py-2.5 text-sm font-semibold text-danger transition hover:bg-danger-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50 disabled:opacity-70"
               type="button"
               disabled={signingOut}
               onClick={() => void signOut()}
             >
-              <LogOut className="size-4" />
+              {signingOut ? <Spinner size="xs" tone="current" /> : <LogOut className="size-4" />}
               {signingOut ? 'Đang đăng xuất…' : 'Đăng xuất'}
             </button>
           </div>

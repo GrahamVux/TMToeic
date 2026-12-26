@@ -143,17 +143,17 @@ export function BugReportsPage() {
               </label>
               <div className="mt-3 flex flex-wrap justify-end gap-2" aria-busy={updatingId === item.id}>
                 {item.status === 'OPEN' ? (
-                  <Button variant="paper" disabled={update.isPending} onClick={() => void setStatusOf(item.id, 'IN_PROGRESS')}>
+                  <Button variant="paper" loading={updatingId === item.id} disabled={update.isPending} onClick={() => void setStatusOf(item.id, 'IN_PROGRESS')}>
                     {updatingId === item.id ? 'Đang lưu…' : 'Đang xử lý'}
                   </Button>
                 ) : null}
                 {item.status !== 'RESOLVED' ? (
-                  <Button disabled={update.isPending} onClick={() => void setStatusOf(item.id, 'RESOLVED')}>
+                  <Button loading={updatingId === item.id} disabled={update.isPending} onClick={() => void setStatusOf(item.id, 'RESOLVED')}>
                     {updatingId === item.id ? 'Đang lưu…' : 'Đã sửa'}
                   </Button>
                 ) : null}
                 {item.status !== 'CLOSED' ? (
-                  <Button variant="ghost" disabled={update.isPending} onClick={() => void setStatusOf(item.id, 'CLOSED')}>
+                  <Button variant="ghost" loading={updatingId === item.id} disabled={update.isPending} onClick={() => void setStatusOf(item.id, 'CLOSED')}>
                     {updatingId === item.id ? 'Đang lưu…' : 'Đóng'}
                   </Button>
                 ) : null}

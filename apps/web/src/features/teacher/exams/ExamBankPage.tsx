@@ -3,6 +3,7 @@ import { useImportAuthoredExam } from '@/features/assignments/assignments.querie
 import { Button, buttonClasses } from '@/components/ui/Button'
 import { CornerNotice, flashError, flashNotice, type CornerNoticeState } from '@/components/ui/CornerNotice'
 import { FilePick } from '@/components/ui/FilePick'
+import { InlineLoading } from '@/components/ui/LoadingScreen'
 import { Modal } from '@/components/ui/Modal'
 import { Badge, Card, Input } from '@/components/ui/Primitives'
 import { QueryErrorRedirect } from '@/features/errors/ErrorPages'
@@ -321,7 +322,7 @@ function AuthoredImport({ skill }: { skill: Skill }) {
             />
           ) : null}
           {scan && scanPdf ? (
-            <Button disabled={busy} onClick={() => void openScanReview()}>
+            <Button loading={previewScan.isPending} disabled={busy} onClick={() => void openScanReview()}>
               {previewScan.isPending ? 'Đang cắt ảnh…' : 'Xem và chỉnh sửa trước khi lưu'}
             </Button>
           ) : null}
@@ -403,7 +404,7 @@ function AuthoredImport({ skill }: { skill: Skill }) {
           <Button variant="paper" type="button" onClick={addRow}>
             + Thêm câu
           </Button>
-          <Button type="button" disabled={busy} onClick={() => void submitBuilder()}>
+          <Button type="button" loading={busy} onClick={() => void submitBuilder()}>
             {busy ? 'Đang lưu…' : 'Thêm vào ngân hàng'}
           </Button>
         </div>
@@ -470,9 +471,12 @@ function ExamList() {
         </div>
       ) : null}
       {exams.isPending ? (
-        <div className="mt-3 grid gap-3 animate-pulse" aria-busy="true" aria-label="Đang tải kho đề">
-          <div className="h-32 rounded-2xl bg-paper-2" />
-          <div className="h-32 rounded-2xl bg-paper-2" />
+        <div className="mt-3 space-y-3">
+          <InlineLoading size="xs" message="Đang tải kho đề…" />
+          <div className="grid gap-3 animate-pulse" aria-busy="true" aria-label="Đang tải kho đề">
+            <div className="h-32 rounded-2xl bg-paper-2" />
+            <div className="h-32 rounded-2xl bg-paper-2" />
+          </div>
         </div>
       ) : null}
       {!exams.isPending && (exams.data?.length ?? 0) === 0 ? (
@@ -509,6 +513,7 @@ function ExamList() {
                 ) : null}
                 {exam.status === 'DRAFT' || exam.status === 'PENDING_REVIEW' || exam.status === 'REJECTED' || exam.status === 'ARCHIVED' ? (
                   <Button
+                    loading={actingId === exam.id && publish.isPending}
                     disabled={publish.isPending}
                     onClick={() => {
                       setActingId(exam.id)
@@ -521,6 +526,7 @@ function ExamList() {
                 {exam.status === 'PUBLISHED' ? (
                   <Button
                     variant="paper"
+                    loading={actingId === exam.id && archive.isPending}
                     disabled={archive.isPending}
                     onClick={() => {
                       setActingId(exam.id)
@@ -551,7 +557,7 @@ function ExamList() {
             </Button>
             <Button
               variant="danger"
-              disabled={remove.isPending}
+              loading={remove.isPending}
               onClick={() => {
                 const target = pendingDelete
                 void remove.mutateAsync(target.id).then(
@@ -619,6 +625,7 @@ function ListeningAudioControl({ exam }: { exam: ExamSummaryDto }) {
           label={upload.isPending ? 'Đang tải file nghe…' : exam.hasAudio ? 'Đổi file nghe' : 'Thêm file nghe'}
           accept="audio/mpeg,audio/mp4,audio/wav,audio/x-m4a,.mp3,.m4a,.wav"
           disabled={upload.isPending}
+          loading={upload.isPending}
           onFiles={(files) => {
             const file = files[0]
             if (file) void onFile(file)

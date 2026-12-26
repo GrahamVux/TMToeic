@@ -1,5 +1,5 @@
 import { Card, ProgressBar } from '@/components/ui/Primitives'
-import { PageLoading } from '@/components/ui/LoadingScreen'
+import { InlineLoading, PageLoading, Spinner } from '@/components/ui/LoadingScreen'
 import { QueryErrorRedirect } from '@/features/errors/ErrorPages'
 import { ApiError } from '@/lib/api'
 import { cn } from '@/lib/cn'
@@ -457,6 +457,7 @@ function WordSearch({
   const [posFilter, setPosFilter] = useState<PosFilter>('all')
   const [savedFilter, setSavedFilter] = useState<SavedFilter>('all')
   const [savingId, setSavingId] = useState<string | null>(null)
+  const [visibleLimit, setVisibleLimit] = useState(80)
   const [toast, setToast] = useState<{ text: string; tone: 'ok' | 'err' } | null>(null)
   const [highlighted, setHighlighted] = useState(false)
 
@@ -469,6 +470,10 @@ function WordSearch({
     () => filterVocabItems(allItems, { query, unit: unitFilter, pos: posFilter, saved: savedFilter }),
     [allItems, query, unitFilter, posFilter, savedFilter],
   )
+  useEffect(() => {
+    setVisibleLimit(80)
+  }, [set.id, query, unitFilter, posFilter, savedFilter])
+  const shownItems = useMemo(() => filtered.slice(0, visibleLimit), [filtered, visibleLimit])
   const savedCount = useMemo(() => allItems.filter((item) => item.savedInNotebook).length, [allItems])
   const unsavedUnitIds = useMemo(
     () =>
@@ -571,7 +576,7 @@ function WordSearch({
                 onClick={() => void handleSaveBatch()}
                 className="inline-flex items-center gap-1.5 rounded-full border border-gold/45 bg-paper-2 px-3 py-1 text-xs font-semibold text-ink transition hover:bg-teal-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50 disabled:opacity-50"
               >
-                <Bookmark className="size-3.5 text-gold-deep" />
+                {saveBatch.isPending ? <Spinner size="xs" /> : <Bookmark className="size-3.5 text-gold-deep" />}
                 {saveBatch.isPending ? 'Đang lưu…' : `Lưu cả Unit ${unitFilter} (${unsavedUnitIds.length})`}
               </button>
             ) : null}
@@ -720,10 +725,19 @@ function WordSearch({
       </div>
 
       {/* Fixed-height Internal Scroll Area (Mẫu A) */}
-      <div ref={listScrollRef} className="ux-scroll h-[440px] overflow-y-auto px-4 py-3 sm:px-5">
+      <div
+        ref={listScrollRef}
+        onScroll={(e) => {
+          const el = e.currentTarget
+          if (visibleLimit < filtered.length && el.scrollTop + el.clientHeight >= el.scrollHeight - 240) {
+            setVisibleLimit((prev) => Math.min(filtered.length, prev + 80))
+          }
+        }}
+        className="ux-scroll h-[440px] overflow-y-auto px-4 py-3 sm:px-5"
+      >
         {vocab.isPending ? (
-          <div className="flex h-full items-center justify-center text-sm text-ink-soft">
-            Đang tải kho từ vựng…
+          <div className="flex h-full items-center justify-center">
+            <InlineLoading message="Đang tải kho từ vựng…" />
           </div>
         ) : vocab.error ? (
           <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
@@ -757,7 +771,7 @@ function WordSearch({
           </div>
         ) : (
           <ul className="divide-y divide-gold/25">
-            {filtered.map((item) => {
+            {shownItems.map((item) => {
               const saved = Boolean(item.savedInNotebook)
               const busy = savingId === item.id
               return (
@@ -802,7 +816,7 @@ function WordSearch({
                         : 'border-gold/45 bg-paper text-ink hover:border-button hover:text-gold-deep',
                     )}
                   >
-                    {saved ? <BookmarkCheck className="size-3.5" /> : <Bookmark className="size-3.5" />}
+                    {busy ? <Spinner size="xs" /> : saved ? <BookmarkCheck className="size-3.5" /> : <Bookmark className="size-3.5" />}
                     <span>{busy ? 'Đang lưu…' : saved ? 'Đã lưu ✓' : 'Lưu sổ tay'}</span>
                   </button>
                 </li>

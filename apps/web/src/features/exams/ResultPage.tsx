@@ -1,6 +1,6 @@
 import { buttonClasses } from '@/components/ui/Button'
 import { CornerNotice, flashNotice, type CornerNoticeState } from '@/components/ui/CornerNotice'
-import { PageLoading } from '@/components/ui/LoadingScreen'
+import { InlineLoading, PageLoading } from '@/components/ui/LoadingScreen'
 import { Badge, Card, ProgressBar } from '@/components/ui/Primitives'
 import { QueryErrorRedirect } from '@/features/errors/ErrorPages'
 import { ApiError } from '@/lib/api'
@@ -146,7 +146,7 @@ function MissedAnswers({ attemptId, staffView, reviewTo }: { attemptId: string; 
   const { data, isPending } = useAttemptReview(attemptId)
   const [textZoom, setTextZoom] = useState(1)
   const groups = useMemo(() => new Map((data?.groups ?? []).map((g) => [g.id, g])), [data])
-  if (isPending) return <p className="text-sm text-ink-soft">Đang tải câu sai và câu chưa làm…</p>
+  if (isPending) return <InlineLoading message="Đang tải câu sai và câu chưa làm…" />
   if (!data) {
     return (
       <Link to={reviewTo} className={buttonClasses('gold')}>

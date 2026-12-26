@@ -214,7 +214,7 @@ export function FillAssignForm({ roster }: { roster: RosterUser[] }) {
       ) : null}
       {formError ? <p className="mt-3 rounded-xl border border-danger/25 bg-danger-soft px-3 py-2 text-sm text-danger" role="alert">{formError}</p> : null}
       <CornerNotice notice={notice} />
-      <Button className="mt-4 w-full" disabled={create.isPending} onClick={() => void submit()}>
+      <Button className="mt-4 w-full" loading={create.isPending} onClick={() => void submit()}>
         {create.isPending ? 'Đang giao…' : 'Giao bài điền từ'}
       </Button>
     </Card>

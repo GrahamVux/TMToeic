@@ -1,6 +1,7 @@
 import { useAuth } from '@/app/AuthContext'
 import { Button } from '@/components/ui/Button'
 import { AccountAvatar } from '@/components/ui/AccountAvatar'
+import { InlineLoading } from '@/components/ui/LoadingScreen'
 import { Card } from '@/components/ui/Primitives'
 import { QueryErrorRedirect } from '@/features/errors/ErrorPages'
 import { ApiError, api } from '@/lib/api'
@@ -129,7 +130,11 @@ export function ViewAsPage() {
         ) : null}
 
         <p className="mt-4 text-sm text-ink-soft">
-          {list.isPending ? 'Đang tải…' : `${list.data?.total ?? 0} ${role === 'STUDENT' ? 'học sinh' : 'giáo viên'} đang hoạt động`}
+          {list.isPending ? (
+            <InlineLoading message="Đang tải…" size="xs" />
+          ) : (
+            `${list.data?.total ?? 0} ${role === 'STUDENT' ? 'học sinh' : 'giáo viên'} đang hoạt động`
+          )}
           {list.data && list.data.total > list.data.items.length ? ` · hiển thị ${list.data.items.length} đầu tiên, hãy tìm theo tên để thu hẹp` : ''}
         </p>
 
@@ -149,8 +154,8 @@ export function ViewAsPage() {
                     <p className="mt-1 text-xs text-ink-soft">{grants.length ? grants.join(' · ') : 'Chưa được cấp quyền nào'}</p>
                   ) : null}
                 </div>
-                <Button type="button" disabled={opening !== null} onClick={() => void open(user)}>
-                  <Eye className="size-4" />
+                <Button type="button" loading={opening === user.id} disabled={opening !== null} onClick={() => void open(user)}>
+                  {opening === user.id ? null : <Eye className="size-4" />}
                   {opening === user.id ? 'Đang mở…' : `Xem như ${role === 'STUDENT' ? 'học sinh' : 'giáo viên'}`}
                 </Button>
               </li>

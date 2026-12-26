@@ -251,6 +251,7 @@ export function PetsPage() {
                         <Button
                           variant="navy"
                           className="h-9 px-3 text-xs"
+                          loading={setActivePet.isPending && setActivePet.variables?.petId === activePet.id}
                           disabled={readonly || setActivePet.isPending}
                           onClick={async () => {
                             await runAction(
@@ -302,7 +303,8 @@ export function PetsPage() {
                           </p>
                           <Button
                             variant={canEvolve ? 'gold' : 'paper'}
-                            disabled={readonly || !canEvolve || evolvePet.isPending}
+                            loading={evolvePet.isPending}
+                            disabled={readonly || !canEvolve}
                             onClick={() =>
                               void runAction(
                                 () => evolvePet.mutateAsync({ petId: activePet.id }),
@@ -310,7 +312,7 @@ export function PetsPage() {
                               )
                             }
                           >
-                            <Sparkles className="mr-1.5 size-4" />
+                            {evolvePet.isPending ? null : <Sparkles className="mr-1.5 size-4" />}
                             Tiến hóa Bậc {nextEvoStage}
                           </Button>
                         </>
@@ -489,6 +491,8 @@ export function PetsPage() {
                         stage={stageIdx}
                         skinId={owned?.equippedSkinId ?? 'none'}
                         size="sm"
+                        mode="2d"
+                        interactive={false}
                       />
                     </div>
                     <p className="truncate font-semibold text-ink">{owned?.nickname || stageName}</p>
@@ -497,6 +501,7 @@ export function PetsPage() {
                       <Button
                         variant={owned.isActive ? 'paper' : 'navy'}
                         className="mt-3 w-full py-1.5 text-xs"
+                        loading={setActivePet.isPending && setActivePet.variables?.petId === owned.id}
                         disabled={readonly || owned.isActive || setActivePet.isPending}
                         onClick={() =>
                           void runAction(
@@ -590,6 +595,7 @@ export function PetsPage() {
                     <Button
                       variant={slot.readyToHatch ? 'gold' : 'paper'}
                       className="w-full"
+                      loading={hatchIncubator.isPending && hatchIncubator.variables?.incubatorId === slot.id}
                       disabled={readonly || !slot.readyToHatch || hatchIncubator.isPending}
                       onClick={() => void handleHatch(slot.id)}
                     >
@@ -626,6 +632,7 @@ export function PetsPage() {
                     <Button
                       variant="navy"
                       className="mt-3 w-full py-1.5 text-xs"
+                      loading={startIncubate.isPending && startIncubate.variables?.eggId === egg.id}
                       disabled={readonly || qty <= 0 || freeSlot === undefined || startIncubate.isPending}
                       onClick={() => freeSlot !== undefined && void handleStartEgg(egg.id, freeSlot)}
                     >
@@ -679,6 +686,7 @@ export function PetsPage() {
                     ) : (
                       <Button
                         variant={q.claimable ? 'gold' : 'paper'}
+                        loading={claimQuest.isPending && claimQuest.variables?.questId === q.id}
                         disabled={readonly || !q.claimable || claimQuest.isPending}
                         onClick={() =>
                           void runAction(
@@ -735,6 +743,7 @@ export function PetsPage() {
                   <Button
                     variant={!outOfQuota && !cantAfford ? 'gold' : 'paper'}
                     className="w-full"
+                    loading={buyShop.isPending && buyShop.variables?.itemId === item.itemId}
                     disabled={readonly || outOfQuota || cantAfford || buyShop.isPending}
                     onClick={() =>
                       void runAction(
@@ -770,6 +779,7 @@ export function PetsPage() {
                   <Button
                     variant="navy"
                     className="text-xs"
+                    loading={startIncubate.isPending && startIncubate.variables?.eggId === egg.id}
                     disabled={readonly || qty <= 0 || startIncubate.isPending}
                     onClick={() => void handleStartEgg(egg.id, selectedSlot)}
                   >

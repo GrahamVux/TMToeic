@@ -1,3 +1,4 @@
+import { Spinner } from '@/components/ui/LoadingScreen'
 import { cn } from '@/lib/cn'
 import type { ButtonHTMLAttributes, ReactNode } from 'react'
 
@@ -14,7 +15,7 @@ const styles: Record<ButtonVariant, string> = {
 
 export function buttonClasses(variant: ButtonVariant = 'gold', className?: string) {
   return cn(
-    'inline-flex items-center justify-center gap-2 rounded-full px-4 py-2 text-sm font-semibold tracking-tight transition active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50 focus-visible:ring-offset-2 focus-visible:ring-offset-paper disabled:pointer-events-none disabled:opacity-50',
+    'inline-flex items-center justify-center gap-2 rounded-full px-4 py-2 text-sm font-semibold tracking-tight transition active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50 focus-visible:ring-offset-2 focus-visible:ring-offset-paper disabled:pointer-events-none disabled:opacity-50 aria-busy:opacity-85',
     styles[variant],
     className,
   )
@@ -23,11 +24,19 @@ export function buttonClasses(variant: ButtonVariant = 'gold', className?: strin
 export function Button({
   className,
   variant = 'gold',
+  loading = false,
+  disabled,
   children,
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: ButtonVariant; children: ReactNode }) {
+}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: ButtonVariant; loading?: boolean; children: ReactNode }) {
   return (
-    <button className={buttonClasses(variant, className)} {...props}>
+    <button
+      className={buttonClasses(variant, className)}
+      disabled={disabled || loading}
+      aria-busy={loading || undefined}
+      {...props}
+    >
+      {loading ? <Spinner size="xs" tone="current" /> : null}
       {children}
     </button>
   )

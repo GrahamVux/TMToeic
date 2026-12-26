@@ -1,6 +1,7 @@
 import { useAuth } from '@/app/AuthContext'
 import { AccountAvatar } from '@/components/ui/AccountAvatar'
 import { Button, buttonClasses } from '@/components/ui/Button'
+import { InlineLoading } from '@/components/ui/LoadingScreen'
 import { Badge } from '@/components/ui/Primitives'
 import { cn } from '@/lib/cn'
 import { getFrameDef, type FrameCategory, type PointLedgerSource } from '@toeic/shared'
@@ -346,7 +347,8 @@ export function FrameWardrobeModal({
                     <Button
                       type="button"
                       className="px-3 py-1.5 text-xs"
-                      disabled={equip.isPending || isEquippedPreview}
+                      loading={equip.isPending}
+                      disabled={isEquippedPreview}
                       onClick={() => void handleEquip(previewFrameId)}
                     >
                       {equip.isPending ? 'Đang lưu…' : isEquippedPreview ? 'Đang đeo' : 'Đeo khung'}
@@ -433,7 +435,8 @@ export function FrameWardrobeModal({
                   <Button
                     type="button"
                     className="w-full"
-                    disabled={equip.isPending || isEquippedPreview}
+                    loading={equip.isPending}
+                    disabled={isEquippedPreview}
                     onClick={() => void handleEquip(previewFrameId)}
                   >
                     {equip.isPending ? 'Đang lưu…' : isEquippedPreview ? 'Đang đeo khung này' : 'Đeo khung viền này'}
@@ -476,11 +479,14 @@ export function FrameWardrobeModal({
 
               <div className="ux-scroll min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
                 {rewards.isPending ? (
-                  <div className="mb-3 grid grid-cols-2 gap-3 lg:grid-cols-3" aria-busy="true" aria-label="Đang tải khung viền">
-                    {Array.from({ length: 6 }).map((_, idx) => (
-                      <div key={idx} className="h-40 animate-pulse rounded-2xl border border-gold/20 bg-paper" />
-                    ))}
-                  </div>
+                  <>
+                    <InlineLoading size="xs" message="Đang tải khung viền…" className="mb-3" />
+                    <div className="mb-3 grid grid-cols-2 gap-3 lg:grid-cols-3" aria-busy="true" aria-label="Đang tải khung viền">
+                      {Array.from({ length: 6 }).map((_, idx) => (
+                        <div key={idx} className="h-40 animate-pulse rounded-2xl border border-gold/20 bg-paper" />
+                      ))}
+                    </div>
+                  </>
                 ) : null}
 
                 {!rewards.isPending && visibleFrames.length === 0 ? (
@@ -673,11 +679,14 @@ export function FrameWardrobeModal({
 
               <div className="ux-scroll min-h-0 flex-1 p-4 sm:p-5 md:overflow-y-auto">
                 {rewards.isPending ? (
-                  <div className="space-y-2.5" aria-busy="true" aria-label="Đang tải lịch sử điểm">
-                    {Array.from({ length: 4 }).map((_, idx) => (
-                      <div key={idx} className="h-16 animate-pulse rounded-2xl border border-gold/20 bg-paper" />
-                    ))}
-                  </div>
+                  <>
+                    <InlineLoading size="xs" message="Đang tải lịch sử điểm…" className="mb-2.5" />
+                    <div className="space-y-2.5" aria-busy="true" aria-label="Đang tải lịch sử điểm">
+                      {Array.from({ length: 4 }).map((_, idx) => (
+                        <div key={idx} className="h-16 animate-pulse rounded-2xl border border-gold/20 bg-paper" />
+                      ))}
+                    </div>
+                  </>
                 ) : !rewards.error && ledger.length === 0 ? (
                   <div className="rounded-2xl border border-gold/30 bg-paper p-5 text-center">
                     <p className="text-sm font-medium text-ink">Chưa có giao dịch điểm thưởng nào.</p>

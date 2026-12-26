@@ -511,7 +511,7 @@ export function TeacherAssignmentsPage() {
             <Button
               type="button"
               variant="danger"
-              disabled={close.isPending}
+              loading={close.isPending}
               onClick={() => {
                 const target = confirmClose
                 setCloseError(null)
@@ -690,6 +690,7 @@ function AssignmentFiles({ assignment, canManage }: { assignment: AssignmentDto;
             label={busy && uploadAudio.isPending ? 'Đang tải file nghe…' : assignment.hasAudio ? 'Đổi file nghe' : 'Thêm file nghe'}
             accept="audio/mpeg,audio/mp4,audio/wav,audio/x-m4a,.mp3,.m4a,.wav"
             disabled={busy}
+            loading={busy && uploadAudio.isPending}
             onFiles={(files) => {
               const file = files[0]
               if (file) void onAudio(file)
@@ -701,6 +702,7 @@ function AssignmentFiles({ assignment, canManage }: { assignment: AssignmentDto;
           accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
           multiple
           disabled={busy}
+          loading={busy && uploadImages.isPending}
           onFiles={(files) => {
             if (files.length) void onImages(files)
           }}

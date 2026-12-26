@@ -88,6 +88,7 @@ export function ImportStudentsDialog({
           label={importStudents.isPending ? 'Đang tạo tài khoản…' : 'Chọn file .xlsx'}
           accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
           disabled={importStudents.isPending}
+          loading={importStudents.isPending}
           hint="Tối đa 500 học viên, 8MB. Số trùng trong cùng file được bỏ qua."
           onFiles={(files) => {
             const file = files[0]
@@ -150,7 +151,7 @@ export function AddOneStudentDialog({
         {error ? <p role="alert" className="rounded-xl border border-danger/25 bg-danger-soft px-3 py-2 text-sm text-danger">{error}</p> : null}
         <div className="flex justify-end gap-3 pt-2">
           <Button type="button" variant="ghost" disabled={create.isPending} onClick={onClose}>Hủy</Button>
-          <Button type="submit" disabled={create.isPending}>{create.isPending ? 'Đang tạo…' : 'Tạo tài khoản'}</Button>
+          <Button type="submit" loading={create.isPending}>{create.isPending ? 'Đang tạo…' : 'Tạo tài khoản'}</Button>
         </div>
       </form>
     </Modal>
@@ -246,7 +247,7 @@ export function AccountActions({ user, compact = false }: { user: UserDto; compa
           {error && <p role="alert" className="mt-3 rounded-xl border border-danger/25 bg-danger-soft px-3 py-2 text-sm text-danger">{error}</p>}
           <div className="mt-5 flex justify-end gap-3">
             <Button variant="ghost" disabled={busy} onClick={() => setConfirm(null)}>Hủy</Button>
-            <Button variant={confirm === 'status' && !disabled ? 'danger' : 'gold'} disabled={busy} onClick={() => void run()}>
+            <Button variant={confirm === 'status' && !disabled ? 'danger' : 'gold'} loading={busy} onClick={() => void run()}>
               {busy ? 'Đang xử lý…' : 'Xác nhận'}
             </Button>
           </div>
