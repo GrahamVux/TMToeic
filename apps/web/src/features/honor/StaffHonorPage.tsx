@@ -272,7 +272,7 @@ export function StaffHonorPage() {
                     onChange={(e) => setReason(e.target.value)}
                   />
                 </label>
-                <Button type="button" className="w-full" disabled={adjustPoints.isPending || !selectedStudentId} onClick={() => void submitManualPoints()}>
+                <Button type="button" className="w-full" loading={adjustPoints.isPending} disabled={!selectedStudentId} onClick={() => void submitManualPoints()}>
                   {adjustPoints.isPending ? 'Đang ghi…' : isAdmin ? 'Ghi nhận biến động điểm' : 'Thưởng điểm cho học viên'}
                 </Button>
               </div>
@@ -373,7 +373,7 @@ export function StaffHonorPage() {
                   value={petGrantReason}
                   onChange={(e) => setPetGrantReason(e.target.value)}
                 />
-                <Button type="button" variant="navy" className="w-full" disabled={grantPetItem.isPending || !selectedStudentId} onClick={() => void submitPetGrant()}>
+                <Button type="button" variant="navy" className="w-full" loading={grantPetItem.isPending} disabled={!selectedStudentId} onClick={() => void submitPetGrant()}>
                   {grantPetItem.isPending
                     ? 'Đang xử lý…'
                     : !isAdmin || petGrantKind === 'STUDY_POINTS'
@@ -442,7 +442,7 @@ export function StaffHonorPage() {
             <Button type="button" variant="paper" disabled={earlySettle.isPending} onClick={() => setPendingSettle(null)}>
               Hủy
             </Button>
-            <Button type="button" disabled={earlySettle.isPending} onClick={() => void confirmSettle()}>
+            <Button type="button" loading={earlySettle.isPending} onClick={() => void confirmSettle()}>
               {earlySettle.isPending ? 'Đang chốt…' : 'Chốt thưởng ngay'}
             </Button>
           </div>

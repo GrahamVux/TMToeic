@@ -1,7 +1,7 @@
 import { Button } from '@/components/ui/Button'
 import { CornerNotice, flashError, type CornerNoticeState } from '@/components/ui/CornerNotice'
 import { Modal } from '@/components/ui/Modal'
-import { PageLoading } from '@/components/ui/LoadingScreen'
+import { PageLoading, Spinner } from '@/components/ui/LoadingScreen'
 import { Badge, Card } from '@/components/ui/Primitives'
 import { QueryErrorRedirect } from '@/features/errors/ErrorPages'
 import { cn } from '@/lib/cn'
@@ -193,8 +193,9 @@ function Player({ data }: { data: AttemptPlayerDto }) {
       </div>
 
       {scoring ? (
-        <p className="rounded-xl bg-teal-soft px-4 py-3 text-sm font-semibold text-teal" role="status">
-          Hết giờ. Đang chấm điểm…
+        <p className="flex items-center gap-2 rounded-xl bg-teal-soft px-4 py-3 text-sm font-semibold text-teal" role="status">
+          <Spinner size="xs" />
+          <span>Hết giờ. Đang chấm điểm…</span>
         </p>
       ) : null}
 
@@ -417,7 +418,7 @@ function Player({ data }: { data: AttemptPlayerDto }) {
           </p>
           <div className="mt-5 flex justify-end gap-3">
             <Button variant="ghost" disabled={finishing} onClick={() => setConfirm(false)}>Tiếp tục làm</Button>
-            <Button variant="danger" disabled={finishing} onClick={() => void finish('manual')}>
+            <Button variant="danger" loading={finishing} onClick={() => void finish('manual')}>
               {finishing ? 'Đang nộp…' : 'Nộp bài'}
             </Button>
           </div>
@@ -427,7 +428,7 @@ function Player({ data }: { data: AttemptPlayerDto }) {
       {finishing && !confirm ? (
         <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/65 p-4" role="status" aria-live="polite">
           <Card className="flex w-full max-w-sm flex-col items-center gap-3 p-6 text-center text-ink">
-            <span aria-hidden="true" className="size-10 animate-spin motion-reduce:animate-none rounded-full border-[3px] border-button/20 border-t-button border-r-crimson" />
+            <Spinner size="lg" />
             <p className="text-base font-semibold text-ink">Hết giờ — đang nộp bài…</p>
             <p className="text-sm text-ink-soft">Hệ thống đang lưu bài của bạn. Vui lòng giữ nguyên trang này.</p>
           </Card>
@@ -475,7 +476,13 @@ function SaveIndicator({ status, pending }: { status: SaveStatus; pending: numbe
     error: { text: 'Lỗi lưu đáp án', tone: 'text-danger' },
   }
   const { text, tone } = map[status]
-  return <span className={cn('text-xs font-semibold', tone)} role="status" aria-live="polite">{text}</span>
+  const spinning = status === 'saving' || status === 'offline'
+  return (
+    <span className={cn('inline-flex items-center gap-1.5 text-xs font-semibold', tone)} role="status" aria-live="polite">
+      {spinning ? <Spinner size="xs" /> : null}
+      <span>{text}</span>
+    </span>
+  )
 }
 
 /**

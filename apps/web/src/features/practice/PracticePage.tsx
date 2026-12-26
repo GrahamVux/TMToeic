@@ -1,4 +1,5 @@
 import { Button, buttonClasses } from '@/components/ui/Button'
+import { InlineLoading, Spinner } from '@/components/ui/LoadingScreen'
 import { Badge, Card } from '@/components/ui/Primitives'
 import { QueryErrorRedirect } from '@/features/errors/ErrorPages'
 import { useAttempts, useExams, useStartAttempt } from '@/features/exams/exams.queries'
@@ -20,6 +21,7 @@ export function PracticePage() {
   const [query, setQuery] = useState('')
   const [kind, setKind] = useState<KindFilter | null>(null)
   const [series, setSeries] = useState('all')
+  const [startingKey, setStartingKey] = useState<string | null>(null)
 
   const all = attempts.data ?? []
   const bank = exams.data ?? []
@@ -44,7 +46,10 @@ export function PracticePage() {
 
   if (exams.error) return <QueryErrorRedirect error={exams.error} />
 
-  async function begin(exam: ExamSummaryDto, mode: 'PRACTICE' | 'FULL_TEST') {
+  async function begin(exam: ExamSummaryDto, mode: 'PRACTICE' | 'FULL_TEST', keyOverride?: string) {
+    if (startingKey !== null) return
+    const key = keyOverride ?? `${exam.id}:${mode}`
+    setStartingKey(key)
     if (mode === 'PRACTICE') {
       const live = all.find((item) => item.attempt.examId === exam.id && item.attempt.mode === 'PRACTICE' && item.attempt.status === 'IN_PROGRESS')
       if (live) {
@@ -56,13 +61,13 @@ export function PracticePage() {
       const created = await start.mutateAsync({ examId: exam.id, mode })
       navigate(`/attempts/${created.id}/play`)
     } catch {
-      // shown below
+      setStartingKey(null)
     }
   }
 
   function startNewest() {
     const target = [...visible].sort((a, b) => (b.publishedAt ?? '').localeCompare(a.publishedAt ?? ''))[0]
-    if (target) void begin(target, 'FULL_TEST')
+    if (target) void begin(target, 'FULL_TEST', 'newest')
   }
 
   return (
@@ -88,10 +93,12 @@ export function PracticePage() {
           <button
             type="button"
             className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-full bg-banner-ink px-4 text-sm font-semibold text-banner shadow-sm transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-banner-ink/80 disabled:opacity-50"
-            disabled={start.isPending || visible.length === 0}
+            disabled={startingKey !== null || start.isPending || visible.length === 0}
+            aria-busy={startingKey === 'newest' || undefined}
             onClick={startNewest}
           >
-            <Play className="size-4 fill-current" /> Làm đề mới nhất
+            {startingKey === 'newest' ? <Spinner size="xs" tone="current" /> : <Play className="size-4 fill-current" />}
+            {startingKey === 'newest' ? 'Đang mở…' : 'Làm đề mới nhất'}
           </button>
         </div>
       </section>
@@ -129,13 +136,20 @@ export function PracticePage() {
         </p>
       ) : null}
 
-      {exams.isPending ? <p className="text-sm text-ink-soft">Đang tải…</p> : null}
+      {exams.isPending ? <InlineLoading message="Đang tải danh sách đề…" /> : null}
       {!exams.isPending && bank.length === 0 ? <Card className="p-6 text-sm text-ink-soft">Chưa có đề nào được mở. Giáo viên sẽ xuất bản đề sớm.</Card> : null}
       {!exams.isPending && bank.length > 0 && visible.length === 0 ? <Card className="p-6 text-sm text-ink-soft">Không có đề khớp tên hoặc bộ lọc này.</Card> : null}
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {visible.map((exam) => (
-          <ExamCard key={exam.id} exam={exam} attempts={all.filter((item) => item.attempt.examId === exam.id)} busy={start.isPending} onStart={(mode) => void begin(exam, mode)} />
+          <ExamCard
+            key={exam.id}
+            exam={exam}
+            attempts={all.filter((item) => item.attempt.examId === exam.id)}
+            busy={startingKey !== null || start.isPending}
+            startingMode={startingKey?.startsWith(`${exam.id}:`) ? (startingKey.endsWith(':FULL_TEST') ? 'FULL_TEST' : 'PRACTICE') : null}
+            onStart={(mode) => void begin(exam, mode)}
+          />
         ))}
       </div>
     </div>
@@ -146,11 +160,13 @@ function ExamCard({
   exam,
   attempts,
   busy,
+  startingMode,
   onStart,
 }: {
   exam: ExamSummaryDto
   attempts: AttemptResultDto[]
   busy: boolean
+  startingMode: 'PRACTICE' | 'FULL_TEST' | null
   onStart: (mode: 'PRACTICE' | 'FULL_TEST') => void
 }) {
   const practice = attempts.find((item) => item.attempt.mode === 'PRACTICE' && item.attempt.status === 'IN_PROGRESS')
@@ -179,16 +195,17 @@ function ExamCard({
             : `${minutes} phút khi thi thử`}
       </p>
       <div className="mt-auto grid gap-2 pt-4">
-        <Button variant="gold" className="w-full shadow-sm" disabled={busy} onClick={() => onStart('FULL_TEST')}>
-          <Play className="size-4 fill-current" /> Thi thử
+        <Button variant="gold" className="w-full shadow-sm" loading={startingMode === 'FULL_TEST'} disabled={busy} onClick={() => onStart('FULL_TEST')}>
+          {startingMode === 'FULL_TEST' ? null : <Play className="size-4 fill-current" />}
+          {startingMode === 'FULL_TEST' ? 'Đang mở…' : 'Thi thử'}
         </Button>
         {practice ? (
           <Link to={`/attempts/${practice.attempt.id}/play`} className={buttonClasses('navy', 'w-full')}>
             Tiếp tục luyện tập
           </Link>
         ) : (
-          <Button variant="navy" className="w-full" disabled={busy} onClick={() => onStart('PRACTICE')}>
-            Luyện tập
+          <Button variant="navy" className="w-full" loading={startingMode === 'PRACTICE'} disabled={busy} onClick={() => onStart('PRACTICE')}>
+            {startingMode === 'PRACTICE' ? 'Đang mở…' : 'Luyện tập'}
           </Button>
         )}
         {review ? (

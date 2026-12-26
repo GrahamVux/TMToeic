@@ -1,5 +1,6 @@
 import { cn } from '@/lib/cn'
 import { AccountAvatar } from '@/components/ui/AccountAvatar'
+import { Spinner } from '@/components/ui/LoadingScreen'
 import { useOptionalWardrobe } from '@/features/honor/WardrobeContext'
 import type { WardrobeTab } from '@/features/honor/frame-wardrobe.utils'
 import { Bell, ChevronDown, LogOut, Palette, Sparkles, Target, UserRound, type LucideIcon } from 'lucide-react'
@@ -26,13 +27,14 @@ type Props = {
   compactBelow?: 'sm' | 'xl'
   onOpenWardrobe?: (tab?: WardrobeTab) => void
   onSignOut: () => void
+  signingOut?: boolean
 }
 
 /**
  * Menu tài khoản: mở bằng click (ổn định trên cả touch) và cũng mở khi hover.
  * Có "cầu nối" (pt-2) giữa nút và popup để con trỏ không bị mất hover khi di chuột xuống.
  */
-export function UserMenu({ name, code, subtitle, avatarUrl, avatarFrame, settingsPath = '/settings', menuItems, compactBelow = 'sm', onOpenWardrobe, onSignOut }: Props) {
+export function UserMenu({ name, code, subtitle, avatarUrl, avatarFrame, settingsPath = '/settings', menuItems, compactBelow = 'sm', onOpenWardrobe, onSignOut, signingOut = false }: Props) {
   const optionalWardrobe = useOptionalWardrobe()
   const openWardrobe = onOpenWardrobe ?? optionalWardrobe?.openWardrobe
   const [hovered, setHovered] = useState(false)
@@ -168,14 +170,15 @@ export function UserMenu({ name, code, subtitle, avatarUrl, avatarFrame, setting
           <button
             type="button"
             role="menuitem"
+            disabled={signingOut}
             onClick={() => {
               closeAll()
               onSignOut()
             }}
-            className="flex w-full items-center justify-center gap-2.5 rounded-xl bg-danger-soft/75 px-3 py-2 text-[15px] font-semibold text-danger transition hover:bg-danger-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger/40"
+            className="flex w-full items-center justify-center gap-2.5 rounded-xl bg-danger-soft/75 px-3 py-2 text-[15px] font-semibold text-danger transition hover:bg-danger-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger/40 disabled:opacity-70"
           >
-            <LogOut className="size-4" />
-            Đăng xuất
+            {signingOut ? <Spinner size="xs" tone="current" /> : <LogOut className="size-4" />}
+            {signingOut ? 'Đang đăng xuất…' : 'Đăng xuất'}
           </button>
         </div>
       </div>

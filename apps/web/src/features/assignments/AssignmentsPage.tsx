@@ -39,6 +39,7 @@ export function AssignmentsPage() {
   const start = useStartAssignment()
   const navigate = useNavigate()
   const [tab, setTab] = useState<(typeof TABS)[number]['id']>('all')
+  const [startingId, setStartingId] = useState<string | null>(null)
 
   const items = useMemo(() => {
     const list = data ?? []
@@ -48,6 +49,8 @@ export function AssignmentsPage() {
   }, [data, tab])
 
   async function begin(a: AssignmentDto) {
+    if (startingId !== null) return
+    setStartingId(a.id)
     const progress = a.myProgress
     if (progress?.status === 'COMPLETED' && progress.attemptId) {
       navigate(`/attempts/${progress.attemptId}/result`)
@@ -61,7 +64,7 @@ export function AssignmentsPage() {
       const attempt = await start.mutateAsync(a.id)
       navigate(`/attempts/${attempt.id}/play`)
     } catch {
-      // generic banner below
+      setStartingId(null)
     }
   }
 
@@ -115,10 +118,19 @@ export function AssignmentsPage() {
                 <Button
                   className="mt-4"
                   variant="navy"
-                  disabled={start.isPending || st === 'OVERDUE'}
+                  loading={startingId === a.id}
+                  disabled={startingId !== null || start.isPending || st === 'OVERDUE'}
                   onClick={() => void begin(a)}
                 >
-                  {st === 'COMPLETED' ? 'Xem kết quả' : st === 'IN_PROGRESS' ? 'Làm tiếp' : st === 'OVERDUE' ? 'Đã hết hạn' : 'Bắt đầu làm'}
+                  {startingId === a.id
+                    ? 'Đang mở…'
+                    : st === 'COMPLETED'
+                      ? 'Xem kết quả'
+                      : st === 'IN_PROGRESS'
+                        ? 'Làm tiếp'
+                        : st === 'OVERDUE'
+                          ? 'Đã hết hạn'
+                          : 'Bắt đầu làm'}
                 </Button>
               </Card>
             )

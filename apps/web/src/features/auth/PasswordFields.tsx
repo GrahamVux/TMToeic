@@ -17,11 +17,13 @@ export function ChangePasswordForm({
   submitLabel = 'Đổi mật khẩu',
   onDone,
   hideSuccess = false,
+  keepBusyOnSuccess = false,
 }: {
   onSubmit: (input: { currentPassword: string; newPassword: string }) => Promise<unknown>
   submitLabel?: string
   onDone?: () => void
   hideSuccess?: boolean
+  keepBusyOnSuccess?: boolean
 }) {
   const [currentPassword, setCurrent] = useState('')
   const [newPassword, setNew] = useState('')
@@ -51,7 +53,9 @@ export function ChangePasswordForm({
       setConfirm('')
       setDone(true)
       onDone?.()
+      if (!keepBusyOnSuccess) setBusy(false)
     } catch (err) {
+      setBusy(false)
       if (err instanceof ApiError) {
         setErrors(err.fields)
         if (Object.keys(err.fields).length === 0) {
@@ -62,8 +66,6 @@ export function ChangePasswordForm({
           )
         }
       } else setFormError('Đã có lỗi xảy ra, vui lòng thử lại.')
-    } finally {
-      setBusy(false)
     }
   }
 
@@ -89,7 +91,7 @@ export function ChangePasswordForm({
         <p role="alert" className="rounded-xl border border-danger/25 bg-danger-soft px-3 py-2 text-sm text-danger">{formError}</p>
       )}
       {done && !hideSuccess && <p role="status" className="text-sm text-olive">Đã đổi mật khẩu thành công ✓</p>}
-      <Button type="submit" disabled={busy} className="w-full">
+      <Button type="submit" loading={busy} className="w-full">
         {busy ? 'Đang xử lý…' : submitLabel}
       </Button>
     </form>

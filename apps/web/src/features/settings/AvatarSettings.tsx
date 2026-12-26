@@ -1,6 +1,7 @@
 import { useAuth } from '@/app/AuthContext'
 import { AccountAvatar } from '@/components/ui/AccountAvatar'
 import { Button } from '@/components/ui/Button'
+import { InlineLoading } from '@/components/ui/LoadingScreen'
 import { Card } from '@/components/ui/Primitives'
 import { useWardrobe } from '@/features/honor/WardrobeContext'
 import { api, apiUpload } from '@/lib/api'
@@ -76,7 +77,13 @@ export function AvatarSettings() {
             </div>
           </div>
         </div>
-        <p role="status" className="empty:hidden mt-3 text-sm text-ink-soft">{change.isPending ? 'Đang lưu ảnh…' : message}</p>
+        {change.isPending ? (
+          <InlineLoading size="xs" message="Đang lưu ảnh…" className="mt-3" />
+        ) : message ? (
+          <p role="status" className="mt-3 text-sm text-ink-soft">
+            {message}
+          </p>
+        ) : null}
         {error && <p role="alert" className="mt-3 rounded-xl border border-danger/25 bg-danger-soft px-3 py-2 text-sm text-danger">{error}</p>}
       </Card>
     </>

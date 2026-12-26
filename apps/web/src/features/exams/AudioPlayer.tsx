@@ -1,3 +1,4 @@
+import { Spinner } from '@/components/ui/LoadingScreen'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import type { AttemptAudioDto, AudioTrackDto, ExamMode } from '@toeic/shared'
@@ -201,24 +202,28 @@ function TrackAudio({
             ) : null}
           </div>
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-ink-soft" role="status" aria-live="polite">
-            <p>
-              {failed
-                ? 'Không phát được audio (link hết hạn hoặc mất kết nối). Thử tải lại audio — đáp án của bạn vẫn được lưu.'
-                : recovering
-                  ? 'Đang kết nối lại audio…'
-                  : !seekable
-                    ? 'Chế độ thi thử: audio phát liền mạch, không tua lại hay đổi tốc độ. Bấm ▶ để bắt đầu nghe.'
-                    : playing || time > 0
-                      ? duration ? `Còn ${formatClock(remaining)}` : ''
-                      : 'Bấm ▶ để bắt đầu nghe.'}
+            <p className="flex items-center gap-2">
+              {recovering && !failed ? <Spinner size="xs" /> : null}
+              <span>
+                {failed
+                  ? 'Không phát được audio (link hết hạn hoặc mất kết nối). Thử tải lại audio — đáp án của bạn vẫn được lưu.'
+                  : recovering
+                    ? 'Đang kết nối lại audio…'
+                    : !seekable
+                      ? 'Chế độ thi thử: audio phát liền mạch, không tua lại hay đổi tốc độ. Bấm ▶ để bắt đầu nghe.'
+                      : playing || time > 0
+                        ? duration ? `Còn ${formatClock(remaining)}` : ''
+                        : 'Bấm ▶ để bắt đầu nghe.'}
+              </span>
             </p>
             {failed ? (
               <button
                 type="button"
                 disabled={recovering}
                 onClick={() => void retry()}
-                className="min-h-10 shrink-0 rounded-full border border-gold/40 bg-cream px-3 py-1 font-semibold text-gold-deep transition hover:bg-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50 disabled:opacity-50"
+                className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-full border border-gold/40 bg-cream px-3 py-1 font-semibold text-gold-deep transition hover:bg-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50 disabled:opacity-70"
               >
+                {recovering ? <Spinner size="xs" tone="current" /> : null}
                 {recovering ? 'Đang tải…' : 'Thử tải lại audio'}
               </button>
             ) : null}

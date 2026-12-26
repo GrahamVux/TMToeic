@@ -1,6 +1,7 @@
 import { useAuth } from '@/app/AuthContext'
 import { AccountAvatar } from '@/components/ui/AccountAvatar'
 import { Button, buttonClasses } from '@/components/ui/Button'
+import { InlineLoading } from '@/components/ui/LoadingScreen'
 import { Badge, Card, Input } from '@/components/ui/Primitives'
 import { SelectMenu, type SelectMenuOption } from '@/components/ui/SelectMenu'
 import { QueryErrorRedirect } from '@/features/errors/ErrorPages'
@@ -309,11 +310,12 @@ export function TeacherDashboardPage() {
               <Button
                 type="button"
                 variant="paper"
-                disabled={exporting || total === 0}
+                loading={exporting}
+                disabled={total === 0}
                 onClick={() => void handleExport()}
                 className="inline-flex items-center gap-1.5 whitespace-nowrap"
               >
-                <Download className="size-4" />
+                {exporting ? null : <Download className="size-4" />}
                 {exporting ? 'Đang xuất…' : 'Xuất Excel'}
               </Button>
             </div>
@@ -348,7 +350,8 @@ export function TeacherDashboardPage() {
                       type="button"
                       variant="navy"
                       className="h-9 px-3 py-1 text-xs"
-                      disabled={!bulkClassId || bulkAssign.isPending}
+                      loading={bulkAssign.isPending}
+                      disabled={!bulkClassId}
                       onClick={() => void runBulkAssign()}
                     >
                       {bulkAssign.isPending ? 'Đang chuyển…' : 'Chuyển'}
@@ -425,7 +428,11 @@ export function TeacherDashboardPage() {
               </thead>
               <tbody>
                 {students.isPending ? (
-                  <tr><td colSpan={colSpan} className="px-4 py-10 text-center text-ink-soft">Đang tải danh sách…</td></tr>
+                  <tr>
+                    <td colSpan={colSpan} className="px-4 py-10 text-center">
+                      <InlineLoading message="Đang tải danh sách…" className="justify-center" />
+                    </td>
+                  </tr>
                 ) : !items.length ? (
                   <tr>
                     <td colSpan={colSpan} className="px-4 py-10 text-center text-ink-soft">
@@ -601,7 +608,7 @@ function NeedsAttention() {
         </div>
         <Link to="/admin/reports#luu-tam" className={buttonClasses('paper', 'px-3 py-1.5 text-xs')}>Xem đầy đủ</Link>
       </div>
-      {report.isPending ? <p className="mt-3 text-sm text-ink-soft">Đang tải…</p> : null}
+      {report.isPending ? <InlineLoading message="Đang tải…" className="mt-3" /> : null}
       {report.isError ? <p className="mt-3 text-sm text-coral">Không tải được dữ liệu hoạt động.</p> : null}
       {report.data ? <InactiveList items={report.data.inactive.slice(0, 5)} total={report.data.inactiveCount} /> : null}
     </Card>

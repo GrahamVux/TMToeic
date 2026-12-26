@@ -1,4 +1,5 @@
 import { Button } from '@/components/ui/Button'
+import { InlineLoading } from '@/components/ui/LoadingScreen'
 import { Modal } from '@/components/ui/Modal'
 import { Card, Input } from '@/components/ui/Primitives'
 import { ApiError } from '@/lib/api'
@@ -41,7 +42,7 @@ export function CreateClassButton() {
             {error ? <p role="alert" className="rounded-xl border border-danger/25 bg-danger-soft px-3 py-2 text-sm text-danger">{error}</p> : null}
             <div className="flex justify-end gap-3 pt-2">
               <Button type="button" variant="ghost" disabled={create.isPending} onClick={() => setOpen(false)}>Hủy</Button>
-              <Button type="submit" disabled={create.isPending || name.trim().length < 2}>{create.isPending ? 'Đang tạo…' : 'Tạo lớp'}</Button>
+              <Button type="submit" loading={create.isPending} disabled={name.trim().length < 2}>{create.isPending ? 'Đang tạo…' : 'Tạo lớp'}</Button>
             </div>
           </form>
         </Modal>
@@ -281,7 +282,7 @@ export function SelectedClassBar({
           </p>
           <div className="mt-5 flex justify-end gap-3">
             <Button type="button" variant="ghost" disabled={setClosed.isPending || remove.isPending} onClick={() => setPendingAction(null)}>Hủy</Button>
-            <Button type="button" variant={pendingAction === 'delete' ? 'danger' : 'gold'} disabled={setClosed.isPending || remove.isPending} onClick={confirmAction}>
+            <Button type="button" variant={pendingAction === 'delete' ? 'danger' : 'gold'} loading={setClosed.isPending || remove.isPending} onClick={confirmAction}>
               {setClosed.isPending || remove.isPending ? 'Đang xử lý…' : 'Xác nhận'}
             </Button>
           </div>
@@ -303,7 +304,7 @@ function ClassTeachersEditor({ room }: { room: ClassSummaryDto }) {
     void setTeachers.mutate({ classId: room.id, teacherIds })
   }
 
-  if (teachers.isPending) return <p className="mt-3 text-xs text-ink-soft">Đang tải danh sách giáo viên…</p>
+  if (teachers.isPending) return <InlineLoading size="xs" message="Đang tải danh sách giáo viên…" className="mt-3" />
   if (roster.length === 0) {
     return <p className="mt-3 text-xs text-ink-soft">Chưa có tài khoản giáo viên. Tạo ở mục Giáo viên bên dưới.</p>
   }

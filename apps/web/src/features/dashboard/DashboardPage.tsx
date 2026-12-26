@@ -1,7 +1,7 @@
 import { useAuth } from '@/app/AuthContext'
 import { Button, buttonClasses } from '@/components/ui/Button'
 import { Badge, Card } from '@/components/ui/Primitives'
-import { PageLoading } from '@/components/ui/LoadingScreen'
+import { InlineLoading, PageLoading } from '@/components/ui/LoadingScreen'
 import { QueryErrorRedirect } from '@/features/errors/ErrorPages'
 import { useAssignments } from '@/features/assignments/assignments.queries'
 import { useWardrobe } from '@/features/honor/WardrobeContext'
@@ -63,6 +63,8 @@ export function DashboardPage() {
                   stage={pet.data.activePet.displayStage}
                   skinId={pet.data.activePet.equippedSkinId}
                   size="sm"
+                  mode="2d"
+                  interactive={false}
                 />
               ) : null}
               <div className="min-w-0">
@@ -118,7 +120,7 @@ export function DashboardPage() {
         </div>
 
         <div className="mt-4 border-t border-gold/25 pt-4">
-          {homework.isPending ? <p className="text-sm text-ink-soft">Đang tải bài tập…</p> : null}
+          {homework.isPending ? <InlineLoading message="Đang tải bài tập…" /> : null}
           {homework.isError ? (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-danger/25 bg-danger-soft px-3 py-2 text-sm text-danger" role="alert">
               <span>Không tải được danh sách bài tập.</span>

@@ -532,7 +532,7 @@ function SectionSave({
 }) {
   return (
     <div className="mt-4 flex flex-wrap items-center gap-3">
-      <Button type="button" disabled={saving !== null} onClick={() => onSave(section)}>
+      <Button type="button" loading={saving === section} disabled={saving !== null} onClick={() => onSave(section)}>
         {saving === section ? 'Đang lưu…' : 'Lưu'}
       </Button>
       {error?.section === section ? (

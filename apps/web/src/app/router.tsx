@@ -1,46 +1,60 @@
 import { AuthProvider, useAuth } from '@/app/AuthContext'
 import { AdminShell, StudentShell } from '@/components/layout/Shell'
 import { ViewAsBanner } from '@/components/layout/ViewAsBanner'
-import { ViewAsPage } from '@/features/teacher/admin/ViewAsPage'
-import { AssignmentsPage } from '@/features/assignments/AssignmentsPage'
+import { LoadingScreen, PageLoading } from '@/components/ui/LoadingScreen'
 import { ChangePasswordPage } from '@/features/auth/ChangePasswordPage'
 import { LoginPage } from '@/features/auth/LoginPage'
-import { DashboardPage } from '@/features/dashboard/DashboardPage'
 import { NotFoundPage, RouteErrorBoundary, SystemErrorPage } from '@/features/errors/ErrorPages'
-import { ExamPlayerPage } from '@/features/exams/ExamPlayerPage'
-import { ResultPage } from '@/features/exams/ResultPage'
-import { ReviewPage } from '@/features/exams/ReviewPage'
-import { ListeningDrillsPage } from '@/features/practice/ListeningDrillsPage'
-import { PracticePage } from '@/features/practice/PracticePage'
-import { ReadingDrillsPage } from '@/features/practice/ReadingDrillsPage'
-import { ProgressPage } from '@/features/progress/ProgressPage'
-import { SettingsPage } from '@/features/settings/SettingsPage'
-import { StaffProfilePage } from '@/features/settings/AvatarSettings'
-import { FlashcardPage } from '@/features/study/FlashcardPage'
-import { GrammarLessonPage } from '@/features/study/GrammarLessonPage'
-import { StudyPage } from '@/features/study/StudyPage'
-import { VocabGamesPage } from '@/features/study/VocabGamesPage'
-import { AdminStudyPage } from '@/features/teacher/admin/AdminStudyPage'
-import { ExamBankPage } from '@/features/teacher/exams/ExamBankPage'
-import { ReportsPage } from '@/features/teacher/reports/ReportsPage'
-import { StudentDetailPage } from '@/features/teacher/users/StudentDetailPage'
-import { BugReportsPage } from '@/features/bugs/BugReportsPage'
-import { StaffHonorPage } from '@/features/honor/StaffHonorPage'
-import { StudentHonorPage } from '@/features/honor/StudentHonorPage'
-import { PetsPage } from '@/features/pets/PetsPage'
-import { SiteSettingsPage } from '@/features/teacher/admin/SiteSettingsPage'
-import { TeacherAssignmentsPage } from '@/features/teacher/assignments/TeacherAssignmentsPage'
-import { TeacherDashboardPage } from '@/features/teacher/users/TeacherDashboardPage'
-import { NotebookPage } from '@/features/study/NotebookPage'
 import { SiteSettingsProvider, useStudyBackdrop, useThemeGate } from '@/features/site/SiteSettingsProvider'
 import { resolveThemeSurface } from '@/features/site/theme-surface'
-import { LoadingScreen } from '@/components/ui/LoadingScreen'
-import { ApiError } from '@/lib/api'
 import { avatarListKeys } from '@/lib/account-avatars'
+import { ApiError } from '@/lib/api'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { homePathForRole } from '@toeic/shared'
-import { useLayoutEffect } from 'react'
+import { Suspense, lazy, useLayoutEffect, type ComponentType } from 'react'
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
+
+function lazyNamed<T extends Record<string, ComponentType<never>>, K extends keyof T>(
+  loader: () => Promise<T>,
+  name: K,
+) {
+  return lazy(() => loader().then((m) => ({ default: m[name] as ComponentType<object> })))
+}
+
+const AssignmentsPage = lazyNamed(() => import('@/features/assignments/AssignmentsPage'), 'AssignmentsPage')
+const BugReportsPage = lazyNamed(() => import('@/features/bugs/BugReportsPage'), 'BugReportsPage')
+const DashboardPage = lazyNamed(() => import('@/features/dashboard/DashboardPage'), 'DashboardPage')
+const ExamPlayerPage = lazyNamed(() => import('@/features/exams/ExamPlayerPage'), 'ExamPlayerPage')
+const ResultPage = lazyNamed(() => import('@/features/exams/ResultPage'), 'ResultPage')
+const ReviewPage = lazyNamed(() => import('@/features/exams/ReviewPage'), 'ReviewPage')
+const StaffHonorPage = lazyNamed(() => import('@/features/honor/StaffHonorPage'), 'StaffHonorPage')
+const StudentHonorPage = lazyNamed(() => import('@/features/honor/StudentHonorPage'), 'StudentHonorPage')
+const PetsPage = lazyNamed(() => import('@/features/pets/PetsPage'), 'PetsPage')
+const ListeningDrillsPage = lazyNamed(() => import('@/features/practice/ListeningDrillsPage'), 'ListeningDrillsPage')
+const PracticePage = lazyNamed(() => import('@/features/practice/PracticePage'), 'PracticePage')
+const ReadingDrillsPage = lazyNamed(() => import('@/features/practice/ReadingDrillsPage'), 'ReadingDrillsPage')
+const ProgressPage = lazyNamed(() => import('@/features/progress/ProgressPage'), 'ProgressPage')
+const StaffProfilePage = lazyNamed(() => import('@/features/settings/AvatarSettings'), 'StaffProfilePage')
+const SettingsPage = lazyNamed(() => import('@/features/settings/SettingsPage'), 'SettingsPage')
+const FlashcardPage = lazyNamed(() => import('@/features/study/FlashcardPage'), 'FlashcardPage')
+const GrammarLessonPage = lazyNamed(() => import('@/features/study/GrammarLessonPage'), 'GrammarLessonPage')
+const NotebookPage = lazyNamed(() => import('@/features/study/NotebookPage'), 'NotebookPage')
+const StudyPage = lazyNamed(() => import('@/features/study/StudyPage'), 'StudyPage')
+const VocabGamesPage = lazyNamed(() => import('@/features/study/VocabGamesPage'), 'VocabGamesPage')
+const AdminStudyPage = lazyNamed(() => import('@/features/teacher/admin/AdminStudyPage'), 'AdminStudyPage')
+const SiteSettingsPage = lazyNamed(() => import('@/features/teacher/admin/SiteSettingsPage'), 'SiteSettingsPage')
+const ViewAsPage = lazyNamed(() => import('@/features/teacher/admin/ViewAsPage'), 'ViewAsPage')
+const TeacherAssignmentsPage = lazyNamed(
+  () => import('@/features/teacher/assignments/TeacherAssignmentsPage'),
+  'TeacherAssignmentsPage',
+)
+const ExamBankPage = lazyNamed(() => import('@/features/teacher/exams/ExamBankPage'), 'ExamBankPage')
+const ReportsPage = lazyNamed(() => import('@/features/teacher/reports/ReportsPage'), 'ReportsPage')
+const StudentDetailPage = lazyNamed(() => import('@/features/teacher/users/StudentDetailPage'), 'StudentDetailPage')
+const TeacherDashboardPage = lazyNamed(
+  () => import('@/features/teacher/users/TeacherDashboardPage'),
+  'TeacherDashboardPage',
+)
 
 function FullPageSpinner() {
   return <LoadingScreen />
@@ -75,7 +89,9 @@ function RequireAuth({ audience }: { audience: 'student' | 'staff' }) {
   const Shell = isStudent ? StudentShell : AdminShell
   return (
     <Shell>
-      <Outlet />
+      <Suspense fallback={<PageLoading message="Đang tải trang…" />}>
+        <Outlet />
+      </Suspense>
       <ViewAsBanner />
     </Shell>
   )
@@ -176,7 +192,9 @@ export function App() {
           <BrowserRouter>
             <RouteErrorBoundary>
               <ThemeSurfaceSync />
-              <AppRoutes />
+              <Suspense fallback={<FullPageSpinner />}>
+                <AppRoutes />
+              </Suspense>
             </RouteErrorBoundary>
           </BrowserRouter>
         </SiteSettingsProvider>

@@ -83,7 +83,7 @@ function ReviewDock({
           {shortPart(code)}
         </button>
       ))}
-      <Button type="button" className="mt-0 w-auto px-3 py-1.5 text-xs sm:text-sm md:mt-1 md:w-full" disabled={!canSave || busy} onClick={onSave}>
+      <Button type="button" className="mt-0 w-auto px-3 py-1.5 text-xs sm:text-sm md:mt-1 md:w-full" loading={busy} disabled={!canSave} onClick={onSave}>
         {busy ? 'Đang lưu…' : 'Lưu nhanh'}
       </Button>
       {showTop ? (
@@ -349,7 +349,7 @@ export function ImportReview({
       ) : null}
       <div className="flex flex-wrap justify-end gap-2">
         <Button type="button" variant="ghost" onClick={onCancel}>Hủy</Button>
-        <Button type="button" disabled={busy || problems.length > 0} onClick={() => onSave(form)}>
+        <Button type="button" loading={busy} disabled={problems.length > 0} onClick={() => onSave(form)}>
           {busy ? 'Đang lưu…' : 'Thêm đề vào ngân hàng'}
         </Button>
       </div>

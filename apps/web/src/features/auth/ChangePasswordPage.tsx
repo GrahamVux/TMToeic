@@ -1,13 +1,16 @@
 import { useAuth } from '@/app/AuthContext'
 import { BrandMark } from '@/components/layout/Shell'
+import { Spinner } from '@/components/ui/LoadingScreen'
 import { ChangePasswordForm } from '@/features/auth/PasswordFields'
 import { homePathForRole } from '@toeic/shared'
+import { useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 
 /** Forced screen after the first login with a temporary password. */
 export function ChangePasswordPage() {
   const { user, changePassword, logout } = useAuth()
   const navigate = useNavigate()
+  const [loggingOut, setLoggingOut] = useState(false)
   if (!user) return <Navigate to="/login" replace />
   if (!user.mustChangePassword) return <Navigate to={homePathForRole(user.role)} replace />
 
@@ -29,6 +32,7 @@ export function ChangePasswordPage() {
           </p>
           <ChangePasswordForm
             submitLabel="Lưu mật khẩu & vào cổng"
+            keepBusyOnSuccess
             onSubmit={async (input) => {
               const updated = await changePassword(input)
               navigate(homePathForRole(updated.role), { replace: true })
@@ -36,10 +40,15 @@ export function ChangePasswordPage() {
           />
           <button
             type="button"
-            onClick={() => void logout()}
-            className="mt-4 inline-flex min-h-11 w-full items-center justify-center rounded-xl px-3 text-center text-sm text-ink-soft underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50"
+            disabled={loggingOut}
+            onClick={() => {
+              setLoggingOut(true)
+              void logout().catch(() => setLoggingOut(false))
+            }}
+            className="mt-4 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-3 text-center text-sm text-ink-soft underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50 disabled:opacity-70"
           >
-            Đăng xuất
+            {loggingOut ? <Spinner size="xs" tone="current" /> : null}
+            {loggingOut ? 'Đang đăng xuất…' : 'Đăng xuất'}
           </button>
         </div>
       </div>

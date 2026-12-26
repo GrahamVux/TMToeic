@@ -41,6 +41,7 @@ export function FilePick({
   accept,
   multiple,
   disabled,
+  loading,
   chosen,
   hint,
   onFiles,
@@ -49,6 +50,7 @@ export function FilePick({
   accept: string
   multiple?: boolean
   disabled?: boolean
+  loading?: boolean
   chosen?: string | null
   hint?: string
   onFiles: (files: File[]) => void
@@ -61,6 +63,7 @@ export function FilePick({
   const [meta, setMeta] = useState<{ name: string; ext: string; sizeText: string } | null>(null)
   const timerRef = useRef<number[]>([])
   const rafRef = useRef<number>(0)
+  const wasLoadingRef = useRef(false)
 
   function clearTimers() {
     timerRef.current.forEach((id) => window.clearTimeout(id))
@@ -70,6 +73,28 @@ export function FilePick({
 
   useEffect(() => () => clearTimers(), [])
 
+  useEffect(() => {
+    const rm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+    if (loading) {
+      clearTimers()
+      wasLoadingRef.current = true
+      setPhase('up')
+      setProgress(28)
+      return
+    }
+    if (wasLoadingRef.current) {
+      wasLoadingRef.current = false
+      setProgress(100)
+      setPhase('done')
+      timerRef.current.push(
+        window.setTimeout(() => {
+          setPhase('out')
+          timerRef.current.push(window.setTimeout(() => setPhase('idle'), 320))
+        }, rm ? 700 : 1200),
+      )
+    }
+  }, [loading])
+
   function startAnimation(files: File[]) {
     if (files.length === 0) return
     clearTimers()
@@ -78,6 +103,10 @@ export function FilePick({
     const displayName = files.length > 1 ? `${first.name} (+${files.length - 1} file)` : first.name
     setMeta({ name: displayName, ext, sizeText: formatBytes(first.size) })
     setPhase('up')
+    if (loading !== undefined) {
+      setProgress(28)
+      return
+    }
     setProgress(0)
 
     const rm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
@@ -104,7 +133,7 @@ export function FilePick({
   }
 
   function handleFiles(files: File[]) {
-    if (disabled || files.length === 0) return
+    if (disabled || loading || files.length === 0) return
     startAnimation(files)
     onFiles(files)
   }
@@ -140,10 +169,12 @@ export function FilePick({
     }
   }
 
-  const isUp = phase !== 'idle'
-  const isDone = phase === 'done' || phase === 'out'
-  const isOut = phase === 'out'
-  const dashOffset = (289 * (1 - progress / 100)).toFixed(1)
+  const isSpinning = Boolean(loading)
+  const isUp = isSpinning || phase !== 'idle'
+  const isDone = !isSpinning && (phase === 'done' || phase === 'out')
+  const isOut = !isSpinning && phase === 'out'
+  const effectiveDisabled = Boolean(disabled || isSpinning)
+  const dashOffset = isSpinning ? (289 * 0.72).toFixed(1) : (289 * (1 - progress / 100)).toFixed(1)
   const extColor = EXT_COLORS[meta?.ext ?? 'file'] ?? 'var(--color-button)'
 
   return (
@@ -154,20 +185,21 @@ export function FilePick({
         isUp && 'is-up',
         isDone && 'is-done',
         isOut && 'is-out',
-        disabled && 'opacity-70',
+        effectiveDisabled && !isSpinning && 'opacity-70',
       )}
     >
       <div
         className="u432-dz"
-        tabIndex={disabled ? -1 : 0}
+        tabIndex={effectiveDisabled ? -1 : 0}
         role="button"
         aria-label={label}
-        aria-disabled={disabled}
+        aria-disabled={effectiveDisabled}
+        aria-busy={isSpinning || undefined}
         onClick={(e) => {
-          if (!disabled && e.target !== inputRef.current) inputRef.current?.click()
+          if (!effectiveDisabled && e.target !== inputRef.current) inputRef.current?.click()
         }}
         onKeyDown={(e) => {
-          if ((e.key === 'Enter' || e.key === ' ') && !disabled) {
+          if ((e.key === 'Enter' || e.key === ' ') && !effectiveDisabled) {
             e.preventDefault()
             inputRef.current?.click()
           }
@@ -200,9 +232,9 @@ export function FilePick({
           {hint ? <p className="mt-1.5 max-w-md text-[13px] leading-snug text-ink-soft">{hint}</p> : null}
         </div>
 
-        <div className="u432-up px-4 py-3" aria-hidden="true">
+        <div className="u432-up px-4 py-3" aria-hidden={!isSpinning}>
           <div className="u432-st">
-            <svg className="u432-ring" viewBox="0 0 100 100">
+            <svg className={cn('u432-ring', isSpinning && 'is-spinning')} viewBox="0 0 100 100">
               <circle className="tk" cx="50" cy="50" r="46" />
               <circle className="pg" cx="50" cy="50" r="46" style={{ strokeDashoffset: dashOffset }} />
             </svg>
@@ -222,8 +254,20 @@ export function FilePick({
               </svg>
             </span>
           </div>
-          <p className="u432-nm">
-            {meta?.name} <small>{isDone ? `· ${meta?.sizeText ?? ''}` : `· ${progress}%`}</small>
+          <p className="u432-nm" role={isSpinning ? 'status' : undefined}>
+            {isSpinning ? (
+              meta?.name ? (
+                <>
+                  {meta.name} <small>· {label}</small>
+                </>
+              ) : (
+                label
+              )
+            ) : (
+              <>
+                {meta?.name} <small>{isDone ? `· ${meta?.sizeText ?? ''}` : `· ${progress}%`}</small>
+              </>
+            )}
           </p>
         </div>
 
@@ -233,7 +277,7 @@ export function FilePick({
           type="file"
           accept={accept}
           multiple={multiple}
-          disabled={disabled}
+          disabled={effectiveDisabled}
           tabIndex={-1}
           aria-hidden="true"
           onChange={onInputChange}

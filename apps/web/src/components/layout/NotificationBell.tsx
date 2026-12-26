@@ -1,4 +1,5 @@
 import { useAssignments } from '@/features/assignments/assignments.queries'
+import { InlineLoading } from '@/components/ui/LoadingScreen'
 import { useStudyOverview } from '@/features/study/study.queries'
 import { cn } from '@/lib/cn'
 import { DEFAULT_NOTIFY_PREFS, useNotifyPrefs, type NotifyPrefs } from '@/lib/notify-prefs'
@@ -148,7 +149,7 @@ export function NotificationBell() {
     >
       <p className="px-1 text-sm font-semibold text-ink">Nhắc nhở</p>
       {(assignments.isPending || study.isPending) && count === 0 ? (
-        <p className="px-1 py-3 text-sm text-ink-soft">Đang tải nhắc nhở…</p>
+        <InlineLoading size="xs" message="Đang tải nhắc nhở…" className="px-1 py-3" />
       ) : (assignments.isError || study.isError) && count === 0 ? (
         <div className="px-1 py-3 text-sm text-danger">
           Không tải được nhắc nhở.{' '}

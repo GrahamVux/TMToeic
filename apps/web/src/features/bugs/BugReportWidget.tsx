@@ -1,4 +1,5 @@
 import { Button } from '@/components/ui/Button'
+import { InlineLoading } from '@/components/ui/LoadingScreen'
 import { Badge } from '@/components/ui/Primitives'
 import { cn } from '@/lib/cn'
 import { ApiError } from '@/lib/api'
@@ -113,13 +114,13 @@ export function BugReportWidget() {
               <p className="text-xs text-ink-soft tabular-nums">
                 Tối thiểu 10 ký tự ({Math.min(10, message.trim().length)}/10)
               </p>
-              <Button disabled={send.isPending || message.trim().length < 10} onClick={() => void submit()}>
+              <Button loading={send.isPending} disabled={message.trim().length < 10} onClick={() => void submit()}>
                 {send.isPending ? 'Đang gửi…' : 'Gửi báo lỗi'}
               </Button>
             </div>
             {mine.isPending ? (
               <div className="border-t border-gold/20 pt-3">
-                <p className="text-xs text-ink-soft">Đang tải báo cáo gần đây…</p>
+                <InlineLoading size="xs" message="Đang tải báo cáo gần đây…" />
               </div>
             ) : mine.isError ? (
               <div className="border-t border-gold/20 pt-3">

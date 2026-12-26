@@ -310,7 +310,7 @@ export function SettingsPage() {
           </p>
         ) : null}
         <div className="mt-4 flex items-center justify-end gap-3">
-          <Button disabled={!profileDirty || saveProfile.isPending} onClick={() => void submitProfile()}>
+          <Button loading={saveProfile.isPending} disabled={!profileDirty} onClick={() => void submitProfile()}>
             {saveProfile.isPending ? 'Đang lưu…' : 'Lưu thông tin'}
           </Button>
         </div>
@@ -383,7 +383,7 @@ export function SettingsPage() {
                   Bỏ mục tiêu
                 </Button>
               ) : null}
-              <Button disabled={!dirty || setGoal.isPending} onClick={() => void saveGoal()}>
+              <Button loading={setGoal.isPending} disabled={!dirty} onClick={() => void saveGoal()}>
                 {setGoal.isPending ? 'Đang lưu…' : 'Lưu mục tiêu'}
               </Button>
             </div>
