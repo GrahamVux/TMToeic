@@ -1,5 +1,13 @@
 import { Injectable } from '@nestjs/common'
-import { listeningScanSchema, type ExamSummaryDto, type ImportAuthoredExamInput, type ListeningScanInput } from '@toeic/shared'
+import {
+  cleanJsonText,
+  FULL_LISTENING_PARTS,
+  listeningScanSchema,
+  normalizeListeningScan,
+  type ExamSummaryDto,
+  type ImportAuthoredExamInput,
+  type ListeningScanInput,
+} from '@toeic/shared'
 import { AssetPushError, AssetStoreService } from '../storage/asset-store.service'
 import { AppException } from '../common/app-exception'
 import type { AuthUser } from '../common/decorators'
@@ -17,17 +25,24 @@ export class ListeningScanService {
   ) {}
 
   /** Cuts the PDF and returns the JPEGs. Nothing is written to the exam bank. */
-  async previewPackage(body: Buffer): Promise<{ images: Record<string, string>; pages: string[] }> {
-    const images = await this.cut(body)
+  async previewPackage(body: Buffer, includePages = true): Promise<{ images: Record<string, string>; pages: string[] }> {
+    const { draft, pdf } = unpack(body)
+    let images: Map<string, Buffer>
+    try {
+      images = await cutListeningScan(pdf, draft, { lenient: true })
+    } catch (err) {
+      throw AppException.badRequest(err instanceof Error ? err.message : 'Không cắt được ảnh trong PDF.')
+    }
     const encoded: Record<string, string> = {}
     for (const [file, bytes] of images) encoded[file] = bytes.toString('base64')
-    const pages = await previewListeningPages(unpack(body).pdf)
+    const pages = includePages ? await previewListeningPages(pdf) : []
     return { images: encoded, pages: pages.map((page) => page.toString('base64')) }
   }
 
   async importPackage(actor: Actor, body: Buffer): Promise<ExamSummaryDto> {
     const { draft } = unpack(body)
-    const images = await this.cut(body)
+    validateBeforeStore(draft)
+    const images = await this.cutStrict(body)
 
     if (images.size && !this.assets.enabled) {
       throw AppException.badRequest('Chưa cấu hình Cloudflare để lưu ảnh cắt từ PDF. Kiểm tra các biến R2 trên API.')
@@ -68,7 +83,7 @@ export class ListeningScanService {
     }
   }
 
-  private async cut(body: Buffer): Promise<Map<string, Buffer>> {
+  private async cutStrict(body: Buffer): Promise<Map<string, Buffer>> {
     const { draft, pdf } = unpack(body)
     if (draft.continued) {
       throw AppException.badRequest(`File JSON dừng ở câu ${draft.nextNumber ?? ''}. Hãy bảo Gemini trả tiếp, ghép đủ câu, rồi nộp lại.`.trim())
@@ -89,19 +104,39 @@ export class ListeningScanService {
   }
 }
 
+function validateBeforeStore(draft: ListeningScanInput) {
+  const seen = new Set<number>()
+  const byPart = new Map<string, number[]>()
+  for (const question of draft.questions) {
+    if (seen.has(question.number)) throw AppException.badRequest(`Câu ${question.number} bị trùng trong JSON.`)
+    seen.add(question.number)
+    const numbers = byPart.get(question.partCode) ?? []
+    numbers.push(question.number)
+    byPart.set(question.partCode, numbers)
+  }
+  const ranges = [...byPart.entries()]
+    .map(([partCode, numbers]) => ({ partCode, start: Math.min(...numbers), end: Math.max(...numbers) }))
+    .sort((a, b) => a.start - b.start)
+  for (let i = 1; i < ranges.length; i++) {
+    if (ranges[i].start <= ranges[i - 1].end) {
+      throw AppException.badRequest(`Khoảng số câu của ${ranges[i - 1].partCode} và ${ranges[i].partCode} bị chồng lấn.`)
+    }
+  }
+}
+
 function unpack(body: Buffer): { draft: ListeningScanInput; pdf: Buffer } {
   if (!Buffer.isBuffer(body) || body.length < 16) throw AppException.badRequest('Thiếu file JSON hoặc PDF.')
   const jsonLength = body.readUInt32BE(0)
   if (jsonLength < 2 || jsonLength > 2_000_000 || 4 + jsonLength >= body.length) throw AppException.badRequest('Gói nộp không đúng định dạng JSON và PDF.')
   let parsed: unknown
   try {
-    parsed = JSON.parse(body.subarray(4, 4 + jsonLength).toString('utf8'))
+    parsed = JSON.parse(cleanJsonText(body.subarray(4, 4 + jsonLength).toString('utf8')))
   } catch {
     throw AppException.badRequest('File JSON không đọc được.')
   }
   const pdf = body.subarray(4 + jsonLength)
   if (!pdf.subarray(0, 5).equals(Buffer.from('%PDF-'))) throw AppException.badRequest('File kèm theo không phải PDF.')
-  return { draft: parse(listeningScanSchema, parsed), pdf }
+  return { draft: normalizeListeningScan(parse(listeningScanSchema, parsed)), pdf }
 }
 
 function toExam(draft: ListeningScanInput, images: Map<string, string>): ImportAuthoredExamInput {
@@ -121,6 +156,11 @@ function toExam(draft: ListeningScanInput, images: Map<string, string>): ImportA
     })
     .sort((a, b) => a.questionStart - b.questionStart)
 
+  const hasAllListeningParts = FULL_LISTENING_PARTS.every((code) => byPart.has(code))
+  if (hasAllListeningParts && draft.questions.length !== 100) {
+    complete = false
+  }
+
   const questions = draft.questions.map((question) => {
     const options = question.options.map((option) => ({ ...option, correct: question.answer === option.key }))
     if (question.answer && !options.some((option) => option.correct)) complete = false
@@ -129,6 +169,7 @@ function toExam(draft: ListeningScanInput, images: Map<string, string>): ImportA
       number: question.number,
       partCode: question.partCode,
       prompt: question.prompt,
+      explanation: question.explanation,
       groupKey: question.groupKey,
       imageAssetId: question.imageFile ? images.get(question.imageFile) : undefined,
       options,

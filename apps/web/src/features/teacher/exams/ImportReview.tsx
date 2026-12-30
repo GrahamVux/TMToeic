@@ -17,7 +17,9 @@ function problemsOf(draft: Draft): string[] {
   draft.questions.forEach((question) => {
     const correct = question.options.filter((option) => option.correct).length
     if (correct !== 1) problems.push(`Câu ${question.number}: chọn đúng một đáp án.`)
-    if (question.options.some((option) => !option.text.trim())) problems.push(`Câu ${question.number}: mỗi lựa chọn cần có chữ.`)
+    if (question.partCode !== 'PART_1' && question.partCode !== 'PART_2' && question.options.some((option) => !option.text.trim())) {
+      problems.push(`Câu ${question.number}: mỗi lựa chọn cần có chữ.`)
+    }
   })
   return problems
 }

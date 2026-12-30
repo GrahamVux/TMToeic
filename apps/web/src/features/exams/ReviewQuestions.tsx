@@ -222,7 +222,8 @@ export function ReviewQuestionCards({
           const showPassage = group && !shownGroups.has(group.id) && (group.passages.length > 0 || !!group.instructions || !!group.imageUrl)
           if (group) shownGroups.add(group.id)
           const listening = isListeningPart(q.partCode)
-          const hasFigure = Boolean((showPassage && group?.imageUrl) || q.imageUrl)
+          const questionImageUrl = q.imageUrl && q.imageUrl !== group?.imageUrl ? q.imageUrl : null
+          const hasFigure = Boolean((showPassage && group?.imageUrl) || questionImageUrl)
           return (
             <Card key={q.id} className="min-w-0 p-5">
               <div className={listening && hasFigure ? 'grid items-start gap-4 lg:grid-cols-2' : undefined}>
@@ -233,9 +234,9 @@ export function ReviewQuestionCards({
                         <ZoomableImage src={group.imageUrl} alt={listening ? 'Hình của phần nghe' : 'Hình hoặc bảng biểu của đoạn'} fit={listening ? 'listening' : 'frame'} />
                       </div>
                     ) : null}
-                    {q.imageUrl ? (
+                    {questionImageUrl ? (
                       <div className="mb-4">
-                        <ZoomableImage src={q.imageUrl} alt={`Hình minh họa câu ${q.number}`} fit={listening ? 'listening' : 'frame'} />
+                        <ZoomableImage src={questionImageUrl} alt={`Hình minh họa câu ${q.number}`} fit={listening ? 'listening' : 'frame'} />
                       </div>
                     ) : null}
                   </div>

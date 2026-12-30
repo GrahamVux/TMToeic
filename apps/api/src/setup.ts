@@ -29,7 +29,7 @@ export function configureApp(app: INestApplication) {
   http.use((req: Request, res: Response, next: NextFunction) => {
     const path = req.path.split('?')[0] ?? req.path
     if (req.method === 'POST' && /\/exams\/import-listening-scan(?:\/preview)?$/.test(path)) {
-      return express.raw({ type: () => true, limit: '20mb' })(req, res, next)
+      return express.raw({ type: () => true, limit: '80mb' })(req, res, next)
     }
     next()
   })

@@ -57,10 +57,10 @@ export class ExamsController {
   @Roles('TEACHER', 'ADMIN')
   @Post('import-listening-scan/preview')
   @HttpCode(200)
-  previewListeningScan(@CurrentUser() user: AuthUser, @Req() req: Request) {
+  previewListeningScan(@CurrentUser() user: AuthUser, @Query('includePages') includePages: string | undefined, @Req() req: Request) {
     assertTeacherGrant(user, 'manageAssignments')
     const body = Buffer.isBuffer(req.body) ? req.body : Buffer.from([])
-    return this.scans.previewPackage(body)
+    return this.scans.previewPackage(body, includePages !== '0' && includePages !== 'false')
   }
 
   /** JSON from Gemini plus the original Listening PDF. Images are cut from the PDF at the boxes in the JSON. */

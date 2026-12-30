@@ -1,60 +1,101 @@
 import sharp from 'sharp'
 import type { ListeningScanInput } from '@toeic/shared'
-import { extractPdfPages } from './pdf-page-images'
+import { extractPdfPageTree, type PdfPageImage } from './pdf-page-images'
 
 /**
  * Cuts each box on the PDF page Gemini named, after that page's own /Rotate.
  * The page number comes from Gemini. The box is whatever the editor dragged, or Gemini's box until then.
  */
-export async function cutListeningScan(pdf: Buffer, draft: ListeningScanInput): Promise<Map<string, Buffer>> {
-  const pages = extractPdfPages(pdf)
+export async function cutListeningScan(
+  pdf: Buffer,
+  draft: ListeningScanInput,
+  options: { lenient?: boolean } = {},
+): Promise<Map<string, Buffer>> {
+  const { totalPages, pages } = extractPdfPageTree(pdf)
   if (!pages.length) throw new Error('PDF không có trang ảnh.')
+  const byPage = new Map<number, PdfPageImage>(pages.map((p) => [p.page, p]))
   const images = new Map<string, Buffer>()
   const uprights = new Map<number, Buffer>()
-  const upright = async (index: number) => {
-    const cached = uprights.get(index)
+  const upright = async (pageNumber: number) => {
+    const cached = uprights.get(pageNumber)
     if (cached) return cached
-    const page = pages[index]
+    const page = byPage.get(pageNumber)
     if (!page) return null
     const jpeg = page.rotate ? await sharp(page.data).rotate(page.rotate).jpeg({ quality: 90 }).toBuffer() : page.data
-    uprights.set(index, jpeg)
+    uprights.set(pageNumber, jpeg)
     return jpeg
   }
 
   for (const crop of draft.crops) {
-    if (images.has(crop.file)) throw new Error(`Khung cắt ${crop.file} bị khai báo hai lần.`)
-    const page = await upright(crop.page - 1)
-    if (!page) throw new Error(`Trang ${crop.page} không có trong PDF. File này có ${pages.length} trang.`)
-    const cut = await cropBox(page, crop.box)
-    if (!cut) throw new Error(`Không cắt được ${crop.file} ở trang ${crop.page}.`)
+    if (images.has(crop.file)) {
+      if (options.lenient) continue
+      throw new Error(`Khung cắt ${crop.file} bị khai báo hai lần.`)
+    }
+    if (crop.page < 1 || crop.page > totalPages) {
+      if (options.lenient) continue
+      throw new Error(`Trang ${crop.page} không có trong PDF. File này có ${totalPages} trang.`)
+    }
+    const page = await upright(crop.page)
+    if (!page) {
+      if (options.lenient) continue
+      throw new Error(`Trang ${crop.page} trong PDF không có ảnh scan để cắt ${crop.file}.`)
+    }
+    const cut = await cropBox(page, crop.box, { kind: crop.kind, manual: crop.manual })
+    if (!cut) {
+      if (options.lenient) continue
+      throw new Error(`Không cắt được ${crop.file} ở trang ${crop.page}.`)
+    }
     images.set(crop.file, cut)
   }
   return images
 }
 
-/** Smaller upright pages so an editor can drag a crop box. Coordinates stay on the 0–1000 scale. */
+/** Smaller upright pages so an editor can drag a crop box. Coordinates stay on the 0–1000 scale and match 1-based PDF pages. */
 export async function previewListeningPages(pdf: Buffer): Promise<Buffer[]> {
-  const pages = extractPdfPages(pdf)
+  const { totalPages, pages } = extractPdfPageTree(pdf)
+  const byPage = new Map<number, PdfPageImage>(pages.map((p) => [p.page, p]))
   const previews: Buffer[] = []
-  for (const page of pages) {
+  let blankPlaceholder: Buffer | null = null
+  for (let pageNumber = 1; pageNumber <= totalPages; pageNumber++) {
+    const page = byPage.get(pageNumber)
+    if (!page) {
+      blankPlaceholder ??= await sharp({ create: { width: 400, height: 560, channels: 3, background: '#f8f6f1' } })
+        .jpeg({ quality: 65 })
+        .toBuffer()
+      previews.push(blankPlaceholder)
+      continue
+    }
     const image = page.rotate ? sharp(page.data).rotate(page.rotate) : sharp(page.data)
     previews.push(await image.resize({ width: 800, withoutEnlargement: true }).jpeg({ quality: 72 }).toBuffer())
   }
   return previews
 }
 
-async function cropBox(page: Buffer, box: [number, number, number, number]): Promise<Buffer | null> {
+async function cropBox(
+  page: Buffer,
+  box: [number, number, number, number],
+  opts: { kind?: 'photo' | 'graphic'; manual?: boolean } = {},
+): Promise<Buffer | null> {
   const meta = await sharp(page).metadata()
   const width = meta.width ?? 0
   const height = meta.height ?? 0
   const [ymin, xmin, ymax, xmax] = box.map((value) => Math.min(1000, Math.max(0, value)))
   if (ymax - ymin < 20 || xmax - xmin < 20) return null
-  const pad = 8
+  const pad = opts.manual ? 0 : opts.kind === 'graphic' ? 4 : 6
   const left = Math.max(0, Math.round((xmin / 1000) * width) - pad)
   const top = Math.max(0, Math.round((ymin / 1000) * height) - pad)
   const cropWidth = Math.min(width - left, Math.round(((xmax - xmin) / 1000) * width) + pad * 2)
   const cropHeight = Math.min(height - top, Math.round(((ymax - ymin) / 1000) * height) + pad * 2)
   if (cropWidth < 2 || cropHeight < 2) return null
+
+  // Respect exact manual boxes and keep dark table headers intact on graphics.
+  if (opts.manual || opts.kind === 'graphic') {
+    return sharp(page)
+      .extract({ left, top, width: cropWidth, height: cropHeight })
+      .jpeg({ quality: 88 })
+      .toBuffer()
+  }
+
   const extracted = await sharp(page).extract({ left, top, width: cropWidth, height: cropHeight }).greyscale().raw().toBuffer({ resolveWithObject: true })
   const trimmed = trimDarkEdges(extracted.data, extracted.info.width, extracted.info.height)
   return sharp(page)

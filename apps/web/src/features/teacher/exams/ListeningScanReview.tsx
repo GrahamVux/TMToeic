@@ -1,9 +1,11 @@
 import { Button } from '@/components/ui/Button'
+import { FilePick } from '@/components/ui/FilePick'
 import { Card, Input } from '@/components/ui/Primitives'
 import { partName } from '@/features/exams/exams.queries'
 import { cn } from '@/lib/cn'
 import { PART_SEED, type ListeningScanInput } from '@toeic/shared'
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
+import { listeningScanProblems, listeningScanWarnings } from './listening-scan.utils'
 
 type Draft = ListeningScanInput
 
@@ -23,20 +25,6 @@ function partCodesOf(draft: Draft) {
   for (const group of draft.groups) codes.add(group.partCode)
   for (const question of draft.questions) codes.add(question.partCode)
   return [...codes].sort((a, b) => (order.get(a) ?? 99) - (order.get(b) ?? 99))
-}
-
-function problemsOf(draft: Draft): string[] {
-  const problems: string[] = []
-  if (draft.title.trim().length < 3) problems.push('Tiêu đề cần ít nhất 3 ký tự.')
-  if (!/^[A-Za-z0-9._-]{3,40}$/.test(draft.code.trim())) problems.push('Mã đề chỉ dùng chữ, số, dấu chấm, gạch dưới hoặc gạch ngang.')
-  const files = new Set<string>()
-  draft.crops.forEach((crop) => {
-    if (files.has(crop.file)) problems.push(`Khung ${crop.file} bị khai báo hai lần.`)
-    files.add(crop.file)
-    const [ymin, xmin, ymax, xmax] = crop.box
-    if (ymin >= ymax || xmin >= xmax) problems.push(`Khung ${crop.file}: cạnh trên phải nhỏ hơn cạnh dưới, cạnh trái nhỏ hơn cạnh phải.`)
-  })
-  return problems
 }
 
 function ReviewDock({
@@ -222,11 +210,13 @@ function CropEditor({
   crop,
   image,
   pageImage,
+  pageCount,
   onChange,
 }: {
   crop: Draft['crops'][number]
   image: string | undefined
   pageImage: string | undefined
+  pageCount: number
   onChange: (next: Draft['crops'][number]) => void
 }) {
   const [ymin, xmin, ymax, xmax] = crop.box
@@ -235,19 +225,26 @@ function CropEditor({
     box[index] = numberValue(value, box[index])
     onChange({ ...crop, manual: true, box })
   }
+  const pageOutOfRange = pageCount > 0 && crop.page > pageCount
   return (
     <div className="mt-3 space-y-3">
       {pageImage ? (
         <>
-          <p className="text-xs text-ink-soft">Trang {crop.page} do Gemini chọn. Kéo giữa khung để dời, kéo cạnh để đổi cỡ, hoặc kéo trên chỗ trống để vẽ khung mới.</p>
+          <p className="text-xs text-ink-soft">Trang {crop.page}/{pageCount}. Kéo giữa khung để dời, kéo cạnh để đổi cỡ, hoặc kéo trên chỗ trống để vẽ khung mới.</p>
           <PageCropper pageImage={pageImage} box={crop.box} onBox={(box) => onChange({ ...crop, manual: true, box })} />
         </>
-      ) : null}
-      {image ? <img src={`data:image/jpeg;base64,${image}`} alt={crop.file} className="h-auto w-full rounded-xl border border-ink/10 bg-cream" /> : <p className="text-sm text-coral">Chưa có ảnh cho {crop.file}.</p>}
+      ) : (
+        <p className="text-sm text-coral">
+          {pageOutOfRange
+            ? `Trang ${crop.page} vượt quá số trang của PDF (${pageCount} trang). Hãy đổi lại Trang PDF bên dưới.`
+            : `Không tìm thấy ảnh của trang ${crop.page}.`}
+        </p>
+      )}
+      {image ? <img src={`data:image/jpeg;base64,${image}`} alt={crop.file} className="h-auto w-full rounded-xl border border-ink/10 bg-cream" /> : <p className="text-sm text-coral">Chưa có ảnh cho {crop.file}. Bấm “Cắt lại ảnh” sau khi chỉnh trang/khung.</p>}
       <div className="grid gap-2 sm:grid-cols-6">
         <label className="text-xs font-medium">
-          Trang PDF
-          <Input className="mt-1" type="number" min={1} max={80} value={crop.page} onChange={(e) => onChange({ ...crop, manual: true, page: Math.max(1, numberValue(e.target.value, crop.page)) })} />
+          Trang PDF {pageCount > 0 ? `(1–${pageCount})` : ''}
+          <Input className="mt-1" type="number" min={1} max={pageCount || 80} value={crop.page} onChange={(e) => onChange({ ...crop, manual: true, page: Math.max(1, Math.min(pageCount || 80, numberValue(e.target.value, crop.page))) })} />
         </label>
         <label className="text-xs font-medium">
           Loại
@@ -283,6 +280,8 @@ export function ListeningScanReview({
   images,
   pages,
   busy,
+  audioName,
+  onAudio,
   onCancel,
   onRecut,
   onSave,
@@ -291,6 +290,8 @@ export function ListeningScanReview({
   images: Record<string, string>
   pages: string[]
   busy: boolean
+  audioName?: string | null
+  onAudio?: (file: File | null) => void
   onCancel: () => void
   onRecut: (next: Draft) => Promise<Record<string, string> | null>
   onSave: (next: Draft) => void
@@ -305,7 +306,8 @@ export function ListeningScanReview({
   const columnRef = useRef<HTMLDivElement>(null)
   const dockRef = useRef<HTMLElement>(null)
   const stale = JSON.stringify(form.crops) !== freshCrops
-  const problems = problemsOf(form)
+  const problems = listeningScanProblems(form, pages.length)
+  const warnings = listeningScanWarnings(form)
   const missingAnswer = form.questions.filter((question) => !question.answer).length
   const parts = partCodesOf(form)
   const partKey = parts.join('|')
@@ -361,6 +363,57 @@ export function ListeningScanReview({
 
   function patchQuestion(index: number, next: Draft['questions'][number]) {
     setForm((current) => ({ ...current, questions: current.questions.map((question, i) => (i === index ? next : question)) }))
+  }
+
+  function addGroupGraphic(groupIndex: number) {
+    setForm((current) => {
+      const group = current.groups[groupIndex]
+      if (!group) return current
+      const nums = current.questions.filter((q) => q.groupKey === group.key).map((q) => q.number).sort((a, b) => a - b)
+      const firstNum = nums[0] ?? (Number(/\d+/.exec(group.key)?.[0]) || 62)
+      const file = group.imageFile || `fig-q${String(firstNum).padStart(3, '0')}.jpg`
+      const hasCrop = current.crops.some((c) => c.file === file)
+      const defaultPage = Math.min(pages.length || 1, Math.max(1, current.pages.find((p) => p.role === 'part3-4')?.page ?? 1))
+      return {
+        ...current,
+        groups: current.groups.map((g, i) => (i === groupIndex ? { ...g, imageFile: file } : g)),
+        crops: hasCrop
+          ? current.crops
+          : [...current.crops, { file, page: defaultPage, kind: 'graphic', manual: true, questionNumbers: nums, box: [100, 100, 450, 900] }],
+      }
+    })
+  }
+
+  function removeGroupGraphic(groupIndex: number) {
+    setForm((current) => {
+      const group = current.groups[groupIndex]
+      if (!group?.imageFile) return current
+      const file = group.imageFile
+      const nextGroups = current.groups.map((g, i) => (i === groupIndex ? { ...g, imageFile: null } : g))
+      const stillUsed = nextGroups.some((g) => g.imageFile === file) || current.questions.some((q) => q.imageFile === file)
+      return {
+        ...current,
+        groups: nextGroups,
+        crops: stillUsed ? current.crops : current.crops.filter((c) => c.file !== file),
+      }
+    })
+  }
+
+  function addQuestionPhoto(index: number) {
+    setForm((current) => {
+      const q = current.questions[index]
+      if (!q) return current
+      const file = q.imageFile || `q${String(q.number).padStart(3, '0')}.jpg`
+      const hasCrop = current.crops.some((c) => c.file === file)
+      const defaultPage = Math.min(pages.length || 1, Math.max(1, current.pages.find((p) => p.role === 'part1-photos')?.page ?? 1))
+      return {
+        ...current,
+        questions: current.questions.map((item, i) => (i === index ? { ...item, imageFile: file } : item)),
+        crops: hasCrop
+          ? current.crops
+          : [...current.crops, { file, page: defaultPage, kind: 'photo', manual: true, questionNumbers: [q.number], box: [100, 100, 480, 900] }],
+      }
+    })
   }
 
   async function recut() {
@@ -424,9 +477,24 @@ export function ListeningScanReview({
         </div>
       </Card>
 
-      {form.warnings && form.warnings.length > 0 ? (
+      {onAudio ? (
+        <Card className="p-5">
+          <h3 className="font-semibold">File nghe</h3>
+          <div className="mt-3">
+            <FilePick
+              label="Chọn file nghe"
+              accept="audio/mpeg,audio/mp4,audio/wav,audio/x-m4a,.mp3,.m4a,.wav"
+              chosen={audioName ?? null}
+              hint="Gắn cho cả phần nghe khi lưu đề."
+              onFiles={(files) => onAudio(files[0] ?? null)}
+            />
+          </div>
+        </Card>
+      ) : null}
+
+      {warnings.length > 0 ? (
         <ul className="rounded-xl bg-gold/10 p-3 text-sm text-ink-soft">
-          {form.warnings.map((warning) => (
+          {warnings.map((warning) => (
             <li key={warning}>{warning}</li>
           ))}
         </ul>
@@ -442,7 +510,18 @@ export function ListeningScanReview({
               const crop = group.imageFile ? form.crops.find((item) => item.file === group.imageFile) : undefined
               return (
                 <Card key={group.key} className="p-5">
-                  <p className="text-sm font-semibold">Nhóm {group.key}</p>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-sm font-semibold">Nhóm {group.key}</p>
+                    {!crop ? (
+                      <Button type="button" variant="paper" className="px-3 py-1.5 text-xs" onClick={() => addGroupGraphic(groupIndex)}>
+                        + Thêm khung biểu đồ
+                      </Button>
+                    ) : (
+                      <Button type="button" variant="ghost" className="px-3 py-1.5 text-xs text-danger" onClick={() => removeGroupGraphic(groupIndex)}>
+                        Bỏ biểu đồ
+                      </Button>
+                    )}
+                  </div>
                   <label className="mt-3 block text-sm">
                     Hướng dẫn
                     <textarea
@@ -457,23 +536,31 @@ export function ListeningScanReview({
                       className="mt-1 w-full rounded-xl border border-ink/10 bg-cream px-3 py-2 text-sm outline-none focus:border-button focus:ring-2 focus:ring-button/30"
                     />
                   </label>
-                  {crop ? <CropEditor crop={crop} image={shown[crop.file]} pageImage={pages[crop.page - 1]} onChange={(next) => patchCrop(crop.file, next)} /> : null}
+                  {crop ? <CropEditor crop={crop} image={shown[crop.file]} pageImage={pages[crop.page - 1]} pageCount={pages.length} onChange={(next) => patchCrop(crop.file, next)} /> : null}
                 </Card>
               )
             })}
             {questions.map(({ question, index }) => {
-              const crop = question.imageFile ? form.crops.find((item) => item.file === question.imageFile) : undefined
+              const groupImageFile = question.groupKey ? form.groups.find((g) => g.key === question.groupKey)?.imageFile : undefined
+              const crop = question.imageFile && question.imageFile !== groupImageFile ? form.crops.find((item) => item.file === question.imageFile) : undefined
               return (
                 <Card key={`${question.partCode}-${question.number}`} className="p-5">
-                  <p className="text-sm text-ink-soft">
-                    {shortPart(question.partCode)} • Câu {question.number}
-                    {question.groupKey ? ` • nhóm ${question.groupKey}` : ''}
-                  </p>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-sm text-ink-soft">
+                      {shortPart(question.partCode)} • Câu {question.number}
+                      {question.groupKey ? ` • nhóm ${question.groupKey}` : ''}
+                    </p>
+                    {question.partCode === 'PART_1' && !crop ? (
+                      <Button type="button" variant="paper" className="px-3 py-1.5 text-xs" onClick={() => addQuestionPhoto(index)}>
+                        + Thêm khung ảnh
+                      </Button>
+                    ) : null}
+                  </div>
                   <label className="mt-3 block text-sm font-medium">
                     Đề bài
                     <textarea value={question.prompt} rows={2} onChange={(e) => patchQuestion(index, { ...question, prompt: e.target.value })} className="mt-1 w-full rounded-xl border border-ink/10 bg-cream px-3 py-2 text-sm outline-none focus:border-button focus:ring-2 focus:ring-button/30" />
                   </label>
-                  {crop ? <CropEditor crop={crop} image={shown[crop.file]} pageImage={pages[crop.page - 1]} onChange={(next) => patchCrop(crop.file, next)} /> : null}
+                  {crop ? <CropEditor crop={crop} image={shown[crop.file]} pageImage={pages[crop.page - 1]} pageCount={pages.length} onChange={(next) => patchCrop(crop.file, next)} /> : null}
                   <div className="mt-3 grid gap-2">
                     {question.options.map((option) => (
                       <label key={option.key} className="flex items-center gap-2 text-sm">
