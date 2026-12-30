@@ -289,11 +289,12 @@ function defaultGroupKeyFor(partCode: 'PART_3' | 'PART_4', number: number): stri
   return `q${start}-${end}`
 }
 
-function defaultGroupInstructions(partCode: 'PART_3' | 'PART_4', key: string): string {
+function defaultGroupInstructions(partCode: 'PART_3' | 'PART_4', key: string, hasGraphic = false): string {
   const range = groupRangeFromKey(key)
   const kind = partCode === 'PART_3' ? 'conversation' : 'talk'
-  if (!range) return `Questions refer to the following ${kind}.`
-  return `Questions ${range.start} through ${range.end} refer to the following ${kind}.`
+  const suffix = hasGraphic ? ' and graphic' : ''
+  if (!range) return `Questions refer to the following ${kind}${suffix}.`
+  return `Questions ${range.start} through ${range.end} refer to the following ${kind}${suffix}.`
 }
 
 /**
@@ -306,14 +307,20 @@ function defaultGroupInstructions(partCode: 'PART_3' | 'PART_4', key: string): s
 export function normalizeListeningScan(draft: ListeningScanInput): ListeningScanInput {
   const crops = draft.crops.map((crop) => ({ ...crop }))
   const groupsMap = new Map(draft.groups.map((g) => [g.key, { ...g }]))
+  const synthesizedGroups = new Set<string>()
 
   const questions = draft.questions.map((q) => {
-    let options = [...q.options]
-      .sort((a, b) => a.key.localeCompare(b.key))
-      .map((opt) => ({
-        ...opt,
-        text: opt.text.replace(/^\([A-D]\)\s+/i, '').trim(),
-      }))
+    const cleanedOptions = q.options.map((opt) => ({
+      ...opt,
+      text: opt.text.replace(/^\([A-D]\)\s*/i, '').trim(),
+    }))
+    const hasDuplicateKeys = new Set(cleanedOptions.map((o) => o.key)).size !== cleanedOptions.length
+    let options =
+      hasDuplicateKeys &&
+      ((q.partCode === 'PART_2' && cleanedOptions.length === 3) ||
+        (q.partCode !== 'PART_2' && (cleanedOptions.length === 3 || cleanedOptions.length === 4)))
+        ? cleanedOptions.map((opt, idx) => ({ ...opt, key: OPTION_KEYS[idx]! }))
+        : [...cleanedOptions].sort((a, b) => a.key.localeCompare(b.key))
 
     if (q.partCode === 'PART_2' && options.length === 4 && q.answer !== 'D') {
       const optD = options.find((o) => o.key === 'D')
@@ -362,10 +369,11 @@ export function normalizeListeningScan(draft: ListeningScanInput): ListeningScan
 
     let group = groupsMap.get(groupKey)
     if (!group) {
+      synthesizedGroups.add(groupKey)
       group = {
         key: groupKey,
         partCode: q.partCode,
-        instructions: defaultGroupInstructions(q.partCode, groupKey),
+        instructions: defaultGroupInstructions(q.partCode, groupKey, Boolean(q.imageFile)),
         imageFile: null,
       }
       groupsMap.set(groupKey, group)
@@ -401,6 +409,12 @@ export function normalizeListeningScan(draft: ListeningScanInput): ListeningScan
         if (group && !group.imageFile) group.imageFile = crop.file
         if (q.imageFile && group?.imageFile === q.imageFile) q.imageFile = undefined
       }
+    }
+  }
+
+  for (const group of groupsMap.values()) {
+    if (!group.instructions?.trim() || synthesizedGroups.has(group.key)) {
+      group.instructions = defaultGroupInstructions(group.partCode, group.key, Boolean(group.imageFile))
     }
   }
 

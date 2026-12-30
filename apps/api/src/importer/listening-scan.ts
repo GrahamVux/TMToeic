@@ -1,6 +1,84 @@
-import sharp from 'sharp'
+import sharp, { type OverlayOptions } from 'sharp'
 import type { ListeningScanInput } from '@toeic/shared'
 import { extractPdfPageTree, type PdfPageImage } from './pdf-page-images'
+
+async function renderUprightPage(page: PdfPageImage, targetMaxWidth: number): Promise<Buffer> {
+  if (page.composite) {
+    const canvasW = Math.min(targetMaxWidth, page.composite.nativeWidth)
+    const canvasH = Math.max(2, Math.round(canvasW / page.composite.aspectRatio))
+    const inputs: OverlayOptions[] = []
+
+    for (const layer of page.composite.layers) {
+      const [rawT, rawL, rawB, rawR] = layer.rect
+      const t = Math.max(0, Math.min(1, rawT))
+      const l = Math.max(0, Math.min(1, rawL))
+      const b = Math.max(0, Math.min(1, rawB))
+      const r = Math.max(0, Math.min(1, rawR))
+      const left = Math.round(l * canvasW)
+      const top = Math.round(t * canvasH)
+      const right = Math.round(r * canvasW)
+      const bottom = Math.round(b * canvasH)
+      const w = right - left
+      const h = bottom - top
+      if (w < 1 || h < 1) continue
+
+      if (layer.kind === 'whiteRect') {
+        const patch = await sharp({ create: { width: w, height: h, channels: 3, background: '#ffffff' } })
+          .png()
+          .toBuffer()
+        inputs.push({ input: patch, left, top })
+        continue
+      }
+
+      let img = sharp(layer.data)
+      if (layer.flipY) img = img.flip()
+      if (layer.turn) img = img.rotate(layer.turn)
+
+      const spanW = rawR - rawL
+      const spanH = rawB - rawT
+      if (spanW > 0 && spanH > 0 && (rawL < 0 || rawR > 1 || rawT < 0 || rawB > 1)) {
+        const oriented = await img.toBuffer({ resolveWithObject: true })
+        const iw = oriented.info.width
+        const ih = oriented.info.height
+        const sx = Math.max(0, Math.round(((l - rawL) / spanW) * iw))
+        const sy = Math.max(0, Math.round(((t - rawT) / spanH) * ih))
+        const sw = Math.max(1, Math.min(iw - sx, Math.round(((r - l) / spanW) * iw)))
+        const sh = Math.max(1, Math.min(ih - sy, Math.round(((b - t) / spanH) * ih)))
+        img = sharp(oriented.data).extract({ left: sx, top: sy, width: sw, height: sh })
+      }
+
+      const buf = await img.resize({ width: w, height: h, fit: 'fill' }).png().toBuffer()
+      inputs.push({ input: buf, left, top })
+    }
+
+    let canvas = sharp({ create: { width: canvasW, height: canvasH, channels: 3, background: '#ffffff' } }).composite(inputs)
+    if (page.rotate) canvas = canvas.rotate(page.rotate)
+    return canvas.jpeg({ quality: targetMaxWidth <= 900 ? 74 : 90 }).toBuffer()
+  }
+
+  if (page.cropRect) {
+    const meta = await sharp(page.data).metadata()
+    const iw = meta.width ?? 0
+    const ih = meta.height ?? 0
+    const [t, l, b, r] = page.cropRect
+    const left = Math.max(0, Math.round(l * iw))
+    const top = Math.max(0, Math.round(t * ih))
+    const width = Math.max(2, Math.min(iw - left, Math.round((r - l) * iw)))
+    const height = Math.max(2, Math.min(ih - top, Math.round((b - t) * ih)))
+    const cropped = await sharp(page.data).extract({ left, top, width, height }).toBuffer()
+    let image = sharp(cropped)
+    if (page.rotate) image = image.rotate(page.rotate)
+    if (targetMaxWidth <= 900) image = image.resize({ width: targetMaxWidth, withoutEnlargement: true })
+    return image.jpeg({ quality: targetMaxWidth <= 900 ? 72 : 90 }).toBuffer()
+  }
+
+  if (targetMaxWidth <= 900) {
+    const image = page.rotate ? sharp(page.data).rotate(page.rotate) : sharp(page.data)
+    return image.resize({ width: targetMaxWidth, withoutEnlargement: true }).jpeg({ quality: 72 }).toBuffer()
+  }
+
+  return page.rotate ? sharp(page.data).rotate(page.rotate).jpeg({ quality: 90 }).toBuffer() : page.data
+}
 
 /**
  * Cuts each box on the PDF page Gemini named, after that page's own /Rotate.
@@ -21,7 +99,7 @@ export async function cutListeningScan(
     if (cached) return cached
     const page = byPage.get(pageNumber)
     if (!page) return null
-    const jpeg = page.rotate ? await sharp(page.data).rotate(page.rotate).jpeg({ quality: 90 }).toBuffer() : page.data
+    const jpeg = await renderUprightPage(page, 2000)
     uprights.set(pageNumber, jpeg)
     return jpeg
   }
@@ -65,8 +143,7 @@ export async function previewListeningPages(pdf: Buffer): Promise<Buffer[]> {
       previews.push(blankPlaceholder)
       continue
     }
-    const image = page.rotate ? sharp(page.data).rotate(page.rotate) : sharp(page.data)
-    previews.push(await image.resize({ width: 800, withoutEnlargement: true }).jpeg({ quality: 72 }).toBuffer())
+    previews.push(await renderUprightPage(page, 800))
   }
   return previews
 }

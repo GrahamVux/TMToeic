@@ -1,3 +1,4 @@
+import { deflateSync } from 'node:zlib'
 import sharp from 'sharp'
 import { extractPdfPages, extractPdfPageTree } from './pdf-page-images'
 import { cutListeningScan, previewListeningPages } from './listening-scan'
@@ -124,5 +125,120 @@ describe('Listening PDF page cuts', () => {
     })
     const meta = await sharp(images.get('fig-q062.jpg')!).metadata()
     expect(meta.height).toBe(100)
+  })
+
+  it('clips /CropBox before applying /Rotate 180 on scanned pages', async () => {
+    // 100x100 image: top half black (scanner margin), bottom-right quadrant blue, bottom-left quadrant red.
+    // MediaBox [0 0 100 100], CropBox [0 0 100 50] keeps only the bottom half; Rotate 180 flips it so red ends up top-right.
+    const pageImg = await sharp({ create: { width: 100, height: 100, channels: 3, background: '#000000' } })
+      .composite([
+        { input: await sharp({ create: { width: 50, height: 50, channels: 3, background: '#dc2626' } }).png().toBuffer(), left: 0, top: 50 },
+        { input: await sharp({ create: { width: 50, height: 50, channels: 3, background: '#2563eb' } }).png().toBuffer(), left: 50, top: 50 },
+      ])
+      .jpeg({ quality: 95 })
+      .toBuffer()
+
+    const chunks: Buffer[] = []
+    const offsets = [0]
+    const len = () => chunks.reduce((s, c) => s + c.length, 0)
+    const add = (c: Buffer | string) => {
+      offsets.push(len())
+      chunks.push(typeof c === 'string' ? Buffer.from(c) : c)
+    }
+    chunks.push(Buffer.from('%PDF-1.4\n'))
+    add('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n')
+    add('2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n')
+    add('3 0 obj\n<< /Type /Page /Parent 2 0 R /Rotate 180 /MediaBox [0 0 100 100] /CropBox [0 0 100 50] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>\nendobj\n')
+    add(Buffer.concat([
+      Buffer.from(`4 0 obj\n<< /Type /XObject /Subtype /Image /Width 100 /Height 100 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${pageImg.length} >>\nstream\n`),
+      pageImg,
+      Buffer.from('\nendstream\nendobj\n'),
+    ]))
+    add('5 0 obj\n<< /Length 0 >>\nstream\n\nendstream\nendobj\n')
+    const xrefAt = len()
+    let xref = 'xref\n0 6\n0000000000 65535 f \n'
+    for (let id = 1; id <= 5; id++) xref += `${String(offsets[id]).padStart(10, '0')} 00000 n \n`
+    xref += `trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xrefAt}\n%%EOF\n`
+    chunks.push(Buffer.from(xref))
+    const pdf = Buffer.concat(chunks)
+
+    const previews = await previewListeningPages(pdf)
+    const previewMeta = await sharp(previews[0]!).metadata()
+    expect(previewMeta.width).toBe(100)
+    expect(previewMeta.height).toBe(50)
+
+    const images = await cutListeningScan(pdf, {
+      ...draft,
+      crops: [{ file: 'q001.jpg', page: 1, kind: 'graphic', manual: true, box: [100, 600, 900, 900] }],
+    })
+    const { data, info } = await sharp(images.get('q001.jpg')!).raw().toBuffer({ resolveWithObject: true })
+    const center = (Math.floor(info.height / 2) * info.width + Math.floor(info.width / 2)) * 3
+    expect(data[center]!).toBeGreaterThan(150) // Red channel dominates after CropBox + Rotate 180
+    expect(data[center + 2]!).toBeLessThan(80)
+  })
+
+  it('composites multi-strip JPEG pages and white vector masks', async () => {
+    const topStrip = await sharp({ create: { width: 100, height: 50, channels: 3, background: '#16a34a' } }).jpeg({ quality: 95 }).toBuffer()
+    const bottomStrip = await sharp({ create: { width: 100, height: 50, channels: 3, background: '#2563eb' } }).jpeg({ quality: 95 }).toBuffer()
+    const content = deflateSync(Buffer.from(
+      'q 100 0 0 50 0 50 cm /Image1 Do Q\n' +
+      'q 100 0 0 50 0 0 cm /Image2 Do Q\n' +
+      'q 1 1 1 rg 75 75 20 20 re f Q\n',
+    ))
+
+    const chunks: Buffer[] = []
+    const offsets = [0]
+    const len = () => chunks.reduce((s, c) => s + c.length, 0)
+    const add = (c: Buffer | string) => {
+      offsets.push(len())
+      chunks.push(typeof c === 'string' ? Buffer.from(c) : c)
+    }
+    chunks.push(Buffer.from('%PDF-1.4\n'))
+    add('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n')
+    add('2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n')
+    add('3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << /XObject << /Image1 4 0 R /Image2 5 0 R >> >> /Contents [6 0 R] >>\nendobj\n')
+    add(Buffer.concat([
+      Buffer.from(`4 0 obj\n<< /Type /XObject /Subtype /Image /Width 100 /Height 50 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${topStrip.length} >>\nstream\n`),
+      topStrip,
+      Buffer.from('\nendstream\nendobj\n'),
+    ]))
+    add(Buffer.concat([
+      Buffer.from(`5 0 obj\n<< /Type /XObject /Subtype /Image /Width 100 /Height 50 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${bottomStrip.length} >>\nstream\n`),
+      bottomStrip,
+      Buffer.from('\nendstream\nendobj\n'),
+    ]))
+    add(Buffer.concat([
+      Buffer.from(`6 0 obj\n<< /Filter /FlateDecode /Length ${content.length} >>\nstream\n`),
+      content,
+      Buffer.from('\nendstream\nendobj\n'),
+    ]))
+    const xrefAt = len()
+    let xref = 'xref\n0 7\n0000000000 65535 f \n'
+    for (let id = 1; id <= 6; id++) xref += `${String(offsets[id]).padStart(10, '0')} 00000 n \n`
+    xref += `trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n${xrefAt}\n%%EOF\n`
+    chunks.push(Buffer.from(xref))
+    const pdf = Buffer.concat(chunks)
+
+    const previews = await previewListeningPages(pdf)
+    const meta = await sharp(previews[0]!).metadata()
+    expect(meta.width).toBe(400)
+    expect(meta.height).toBe(400)
+
+    const images = await cutListeningScan(pdf, {
+      ...draft,
+      crops: [
+        { file: 'bottom.jpg', page: 1, kind: 'graphic', manual: true, box: [600, 100, 900, 400] },
+        { file: 'masked.jpg', page: 1, kind: 'graphic', manual: true, box: [100, 800, 200, 900] },
+      ],
+    })
+    const bot = await sharp(images.get('bottom.jpg')!).raw().toBuffer({ resolveWithObject: true })
+    const bMid = (Math.floor(bot.info.height / 2) * bot.info.width + Math.floor(bot.info.width / 2)) * 3
+    expect(bot.data[bMid + 2]!).toBeGreaterThan(150) // Bottom strip is blue
+
+    const masked = await sharp(images.get('masked.jpg')!).raw().toBuffer({ resolveWithObject: true })
+    const mMid = (Math.floor(masked.info.height / 2) * masked.info.width + Math.floor(masked.info.width / 2)) * 3
+    expect(masked.data[mMid]!).toBeGreaterThan(240)
+    expect(masked.data[mMid + 1]!).toBeGreaterThan(240)
+    expect(masked.data[mMid + 2]!).toBeGreaterThan(240)
   })
 })
