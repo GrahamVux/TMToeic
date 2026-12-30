@@ -113,4 +113,55 @@ describe('listening-scan.utils', () => {
     expect(merged.groups.find((g) => g.key === 'q65-67')?.imageFile).toBe('fig-q065.jpg')
     expect(merged.questions.find((q) => q.number === 65)?.imageFile).toBeUndefined()
   })
+
+  it('repairs printed duplicate option keys in top-to-bottom order and fills graphic group instructions', () => {
+    const normalized = normalizeListeningScan(
+      listeningScanSchema.parse({
+        code: 'YBM-LC-TEST-06',
+        title: 'YBM Listening Test 6',
+        groups: [{ key: 'q62-64', partCode: 'PART_3', instructions: '', imageFile: null }],
+        questions: [
+          {
+            number: 37,
+            partCode: 'PART_3',
+            groupKey: 'q35-37',
+            prompt: 'What does the woman mention?',
+            answer: 'B',
+            options: [
+              { key: 'A', text: '(A) A time limit' },
+              { key: 'C', text: '(C) An additional fee' },
+              { key: 'D', text: '(D) Some care instructions' },
+              { key: 'D', text: '(D) Some roadwork' },
+            ],
+          },
+          {
+            number: 64,
+            partCode: 'PART_3',
+            groupKey: 'q62-64',
+            prompt: 'Look at the graphic. Where is the event?',
+            imageFile: 'fig-q062.jpg',
+            answer: 'A',
+            options: [
+              { key: 'A', text: 'Room 101' },
+              { key: 'B', text: 'Room 102' },
+              { key: 'C', text: 'Room 103' },
+              { key: 'D', text: 'Room 104' },
+            ],
+          },
+        ],
+        crops: [{ file: 'fig-q062.jpg', page: 7, kind: 'graphic', questionNumbers: [62, 63, 64], box: [90, 510, 410, 910] }],
+      }),
+    )
+
+    const q37 = normalized.questions.find((q) => q.number === 37)
+    expect(q37?.options.map((o) => `${o.key}:${o.text}`)).toEqual([
+      'A:A time limit',
+      'B:An additional fee',
+      'C:Some care instructions',
+      'D:Some roadwork',
+    ])
+    expect(normalized.groups.find((g) => g.key === 'q35-37')?.instructions).toBe('Questions 35 through 37 refer to the following conversation.')
+    expect(normalized.groups.find((g) => g.key === 'q62-64')?.instructions).toBe('Questions 62 through 64 refer to the following conversation and graphic.')
+    expect(listeningScanProblems(normalized, 11)).toEqual([])
+  })
 })

@@ -1,10 +1,10 @@
 {
   "name": "ybm-listening-gemini-chat",
-  "version": 6,
-  "cachGui": "1. Mở Gemini (nên dùng Gemini 2.5 Pro hoặc Thinking để đọc PDF chính xác nhất).\n2. Đính kèm file hướng dẫn này, file PDF đề Listening, và dán danh sách đáp án (nếu có) vào cùng một tin nhắn.\n3. Dán nội dung trong userMessage rồi gửi. Nếu Gemini báo bị ngắt giữa chừng (continued: true), dán nội dung trong continueMessage để lấy nốt phần còn lại.\n4. Trên web (tab Import đề Listening), dán trực tiếp JSON hoặc chọn file .json cùng đúng file PDF đó và file nghe (nếu có).",
-  "userMessage": "File JSON đính kèm là hướng dẫn version 6. File PDF là một đề TOEIC Listening (100 câu). Nếu tin nhắn có danh sách đáp án thì điền answer cho câu 1–100 (bỏ qua câu 101–200 của Reading nếu có). Chỉ trả về DUY NHẤT một JSON hợp lệ theo outputSchema, không giải thích thêm, không tạo PDF hay ảnh. Tuyệt đối không chép số trang hay tọa độ box trong example.",
+  "version": 7,
+  "cachGui": "1. Mở Gemini (nên dùng Gemini 2.5 Pro hoặc Thinking để đọc PDF chính xác nhất).\n2. Đính kèm file hướng dẫn này, file PDF đề Listening, và dán danh sách đáp án (nếu có) vào cùng một tin nhắn.\n3. Dán nội dung trong userMessage rồi gửi. Nếu Gemini bị ngắt giữa chừng (continued: true), dán nội dung trong continueMessage để lấy nốt phần còn lại.\n4. Trên web (tab Import đề Listening), dán trực tiếp JSON hoặc chọn file .json cùng đúng file PDF đó và file nghe (nếu có).",
+  "userMessage": "File JSON đính kèm là hướng dẫn version 7. File PDF là một đề TOEIC Listening (100 câu). Nếu tin nhắn có danh sách đáp án thì điền answer cho câu 1–100 (bỏ qua câu 101–200 của Reading nếu có). Chỉ trả về DUY NHẤT một JSON hợp lệ theo outputSchema, không giải thích thêm, không tạo PDF hay ảnh. Tuyệt đối không chép số trang hay tọa độ box từ example.",
   "continueMessage": "Tiếp tục xuất phần JSON còn lại bắt đầu từ nextNumber theo đúng outputSchema (giữ nguyên code, title, groups, crops còn thiếu), đặt continued: false khi đã hết câu 100. Chỉ trả về JSON, không giải thích.",
-  "instruction": "Read EVERY page of the attached Listening PDF in a PDF viewer. Return ONE valid JSON object matching outputSchema, with no extra prose. Never create a PDF or image. Never copy page numbers or boxes from the example.\n\nSTEP 1 — PAGE INVENTORY (pages)\n- List every PDF page from 1 through the viewer's total page count, each page once, in order.\n- page is the 1-based PDF viewer page number (NOT the page number printed on the paper like 17, 18, 23). One photographed two-page spread is still ONE PDF page.\n- Always set rotationDegrees to 0 (the server reads /Rotate directly from the PDF).\n- Fill note on each page with what is actually visible there (e.g. \"cover\", \"directions\", \"Q1-Q2 photos\", \"Q7-Q31\", \"Q62-Q67, fig-q062, fig-q065\").\n\nSTEP 2 — GROUPS & QUESTIONS (1–100)\n- code: 3–40 ASCII characters [A-Za-z0-9._-] only (no spaces or Vietnamese accents), e.g. \"YBM-2026-LC-TEST-01\". durationSeconds: 2700.\n- Part 1 (Q1–6): prompt \"\", 4 empty options A–D, imageFile \"q001.jpg\"..\"q006.jpg\", omit groupKey.\n- Part 2 (Q7–31): prompt \"\", ONLY 3 empty options A–C (no D), omit groupKey and imageFile.\n- Part 3 (Q32–70, 13 groups q32-34..q68-70) & Part 4 (Q71–100, 10 groups q71-73..q98-100):\n  * Declare ALL 23 groups in groups[].\n  * Copy printed question prompt and choices A–D verbatim WITHOUT the \"(A)\" \"(B)\" \"(C)\" \"(D)\" prefix.\n  * Put shared graphic filename (\"fig-q062.jpg\") ONLY on the group's imageFile (set null when a group has no graphic). Do NOT repeat imageFile on individual Part 3/4 questions.\n- answer: \"A\"..\"D\" (\"A\"..\"C\" for Part 2) from the user's answer key (ignore Q101–200 if a 200-question key is pasted). Use null if no key was provided — NEVER guess.\n\nSTEP 3 — CROPS (crops)\n- Cross-check each crop.page against Step 1's pages[].note. A photo or graphic MUST be visible on that exact PDF page.\n- box is [ymin, xmin, ymax, xmax] on a 0–1000 scale on the upright page (ymin=top, xmin=left).\n- Measure each drawing's OWN outer border tightly (include any dark table header bar, add only 2–4 units of white margin — the server already pads). Never include question numbers, \"(A)(B)(C)(D)\" choices, or adjacent photos/graphics.\n- On Part 1 pages with stacked photos, the upper photo's ymax must stay above the lower photo's ymin.\n- A standard TOEIC Listening test has 6 Part 1 photo crops (q001.jpg–q006.jpg) plus one graphic crop per \"Look at the graphic\" group (typically 5 graphics: 3 in Part 3, 2 in Part 4 = 11 crops total).\n\nCOMPACTNESS & FINAL CHECK\n- Keep each object in pages, groups, crops, and Part 1–2 questions compact (one line if possible) and omit optional fields when unused so all 100 questions fit in one reply. Only set continued: true and nextNumber if truncated.\n- Before replying, verify: (1) Every group whose questions mention \"Look at the graphic\" has group.imageFile set AND a matching graphic entry in crops; (2) every crop.page matches pages[].note; (3) rotationDegrees is 0 everywhere; (4) no graphic imageFile is duplicated on questions.",
+  "instruction": "Read EVERY page of the attached Listening PDF in a PDF viewer. Return ONE valid JSON object matching outputSchema, with no extra prose. Never create a PDF or image. Never copy page numbers or boxes from the example.\n\nBOOKLET LAYOUTS & METADATA (testNo, code, title)\n- Expect two real PDF layouts:\n  1) 11-page cropped test (no cover, no Part 1 Directions): PDF page 1 starts directly with Q1-2 photos (pp.1-3 Part 1 Q1-6, p.4 Part 2 Q7-31, pp.5-8 Part 3 Q32-70, pp.9-11 Part 4 Q71-100).\n  2) 13+ page full test: PDF page 1 is a cover page (role:\"skip\"), PDF page 2 is LISTENING TEST / PART 1 Directions (role:\"skip\"), and PDF page 3 starts Q1-2 photos.\n- Find the test number from the cover, right-margin \"TEST N\" tab, or bottom footer (e.g. \"TEST 4\" or \"실전 TEST 01\"). Set testNo (1-99), ASCII code [A-Za-z0-9._-] (e.g. \"YBM-LC-TEST-04\"), clean English title (e.g. \"YBM Listening Test 4\"), and durationSeconds: 2700.\n\nSTEP 1 — PAGE INVENTORY (pages)\n- List EVERY PDF page from 1 through total viewer pages, in order.\n- page is ALWAYS the 1-based PDF viewer index (NEVER the corner book page number like 17, 21, 59, 87, 101).\n- Always set rotationDegrees: 0 (the server reads /Rotate and /CropBox directly from the PDF).\n- role: \"skip\" for cover, Directions pages (even if a Directions page shows an unnumbered sample photo!), and Part 2 Q7-31 page; \"part1-photos\" for numbered Q1-6 pages only; \"part3-4\" for Q32-100 pages.\n- Fill note on each page with what is actually visible there (e.g. \"cover\", \"directions + sample photo\", \"Q1-Q2 photos\", \"Q7-Q31\", \"Q56-Q64, fig-q062\", \"Q65-Q70, fig-q065, fig-q068\").\n\nSTEP 2 — GROUPS & QUESTIONS (1–100)\n- Part 1 (Q1-6): prompt \"\", 4 empty options A-D, imageFile \"q001.jpg\"..\"q006.jpg\", omit groupKey.\n- Part 2 (Q7-31): prompt \"\", ONLY 3 empty options A-C (no D), omit groupKey and imageFile. Ignore \"Mark your answer on your answer sheet.\".\n- Part 3 (Q32-70, 13 groups q32-34..q68-70) & Part 4 (Q71-100, 10 groups q71-73..q98-100):\n  * Reading order on two-column pages: read the ENTIRE LEFT column top-to-bottom first, then the ENTIRE RIGHT column top-to-bottom (following question numbers 32..100).\n  * Booklets often omit printed group headers; set standard instructions in groups[]: \"Questions X through Y refer to the following conversation.\" (or \"...conversation and graphic.\") for Part 3, and \"...talk.\" (or \"...talk and graphic.\") for Part 4.\n  * Name every graphic \"fig-q0XX.jpg\" after the FIRST question of its 3-question group (e.g. fig-q062.jpg, fig-q065.jpg, fig-q068.jpg, fig-q095.jpg, fig-q098.jpg), even if \"Look at the graphic.\" appears in the 2nd or 3rd question of that group. Set imageFile ONLY on groups[] (null if none); NEVER duplicate it on questions[].\n  * Copy printed question prompts (without \"32. \") and choices (without \"(A) \") verbatim. Escape inner double quotes (\\\"...\\\") in quoted-speech prompts. Preserve A.M./P.M., $, £, #, and product codes.\n  * BOOK TYPO RULE: Each Part 3/4 question has 4 choices in top-to-bottom order. Even if the booklet misprints option letters (e.g. (A), (C), (D), (D)), assign keys A, B, C, D strictly by top-to-bottom order (1st..4th choice) and record the misprint in warnings[].\n- answer: \"A\"..\"D\" (\"A\"..\"C\" for Part 2) from the user's answer key for Q1-100 (ignore Q101-200). Use null if no key was given — NEVER guess.\n\nSTEP 3 — CROPS (crops)\n- box is [ymin, xmin, ymax, xmax] on a 0–1000 scale of the upright visible PDF page (ymin=top, xmin=left). Cross-check every crop.page against Step 1's pages[].note.\n- Part 1 photos (q001.jpg–q006.jpg):\n  * SAMPLE PHOTO TRAP: NEVER crop the unnumbered sample photo inside \"PART 1 Directions\" (often captioned \"Statement (C)...\"). Real Q1-Q6 ALWAYS have printed numbers 1.–6. beside their top-left corner.\n  * Portrait and landscape photos mix on the same page — measure each photo's own xmin/xmax individually; keep stacked photos' ymax < next photo's ymin.\n  * WHITE SKY / WINDOW TRAP: When a photo's bright sky or white window blends into the white page with no top border line, align ymin with the top of the printed number 1.–6. at its top-left and match xmin/xmax to the photo's full rectangular corners visible at the bottom. Keep 1.–6., right-margin \"TEST N\" tabs, and \"GO ON TO THE NEXT PAGE\" outside box.\n- Part 3/4 graphics (typically 5 crops: 3 in Part 3, 2 in Part 4):\n  * INCLUDE EXTERNAL TITLES: If a chart/table title is printed ABOVE the border box (e.g. \"Coffee Machine Feature Comparison\", \"How Salespeople Are Spending Their Time\"), include that title inside ymin!\n  * UNFRAMED & DECORATIVE GRAPHICS: Wrap the full union of unframed multi-box flowcharts (e.g. \"Lumber Production Process\" + all Step 1..4 boxes) and full decorative frames (computer monitor + stand, spiral notepad rings + shadow, wavy bottom banner, dotted rounded border), stopping ymax cleanly above the first question number (62., 65., 68., 95., 98.).\n  * SIDE-BY-SIDE GRAPHICS: When two graphics sit at the top of the left and right columns on the same page (e.g. fig-q065 + fig-q068, or fig-q095 + fig-q098), output TWO separate column-bounded boxes (left xmax <= 500, right xmin >= 500) — never merge them.\n\nCOMPACTNESS & FINAL CHECK\n- Keep each object in pages, groups, crops, and Part 1–2 questions compact (one line if possible) and omit unused optional fields so all 100 questions fit in one reply. Only set continued: true and nextNumber if truncated.\n- Verify before replying: (1) all 6 Part 1 photos are numbered 1.–6. (no Directions sample photo); (2) every \"Look at the graphic\" group has groups[].imageFile = \"fig-q0XX.jpg\" matching a crop in crops[]; (3) crop.page matches pages[].note; (4) rotationDegrees is 0 everywhere.",
   "outputSchema": {
     "type": "object",
     "additionalProperties": false,
@@ -26,7 +26,7 @@
             "page": { "type": "integer", "minimum": 1 },
             "role": { "enum": ["skip", "part1-photos", "part3-4"] },
             "rotationDegrees": { "enum": [0] },
-            "note": { "type": "string", "description": "Visible items on this PDF page, e.g. 'Q1-2' or 'Q62-67, fig-q062, fig-q065'." }
+            "note": { "type": "string", "description": "Visible items on this PDF page, e.g. 'directions + sample photo', 'Q1-Q2 photos', 'Q65-Q70, fig-q065, fig-q068'." }
           }
         }
       },
@@ -71,7 +71,7 @@
       },
       "crops": {
         "type": "array",
-        "description": "page is the 1-based PDF-viewer page containing that photo or graphic. rotationDegrees is not needed. box is [ymin, xmin, ymax, xmax] 0..1000 on the upright page.",
+        "description": "page is the 1-based PDF-viewer page containing that photo or graphic. box is [ymin, xmin, ymax, xmax] 0..1000 on the upright visible page.",
         "items": {
           "type": "object",
           "required": ["file", "page", "kind", "questionNumbers", "box"],
@@ -90,15 +90,16 @@
   "example": {
     "sourceFile": "EXAMPLE-ONLY.pdf",
     "testNo": 1,
-    "code": "YBM-2026-LC-TEST-01",
-    "title": "YBM 2026 Listening Test 1",
+    "code": "YBM-LC-TEST-01",
+    "title": "YBM Listening Test 1",
     "durationSeconds": 2700,
     "continued": false,
     "nextNumber": null,
     "pages": [
       { "page": 1, "role": "skip", "rotationDegrees": 0, "note": "cover" },
-      { "page": 2, "role": "part1-photos", "rotationDegrees": 0, "note": "Q1-Q2 photos" },
-      { "page": 10, "role": "part3-4", "rotationDegrees": 0, "note": "Q62-64, fig-q062" }
+      { "page": 2, "role": "skip", "rotationDegrees": 0, "note": "directions + sample photo" },
+      { "page": 3, "role": "part1-photos", "rotationDegrees": 0, "note": "Q1-Q2 photos" },
+      { "page": 10, "role": "part3-4", "rotationDegrees": 0, "note": "Q65-Q70, fig-q065, fig-q068" }
     ],
     "groups": [
       {
@@ -108,10 +109,10 @@
         "imageFile": null
       },
       {
-        "key": "q62-64",
+        "key": "q65-67",
         "partCode": "PART_3",
-        "instructions": "Questions 62 through 64 refer to the following conversation and graphic.",
-        "imageFile": "fig-q062.jpg"
+        "instructions": "Questions 65 through 67 refer to the following conversation and graphic.",
+        "imageFile": "fig-q065.jpg"
       }
     ],
     "questions": [
@@ -140,22 +141,22 @@
         ]
       },
       {
-        "number": 62,
+        "number": 65,
         "partCode": "PART_3",
-        "groupKey": "q62-64",
-        "prompt": "Look at the graphic. What is the item code?",
+        "groupKey": "q65-67",
+        "prompt": "Look at the graphic. Which session did the woman lead?",
         "answer": "C",
         "options": [
-          { "key": "A", "text": "N-90" },
-          { "key": "B", "text": "V-34" },
-          { "key": "C", "text": "K-78" },
-          { "key": "D", "text": "B-15" }
+          { "key": "A", "text": "Company Values Discussion" },
+          { "key": "B", "text": "Industry Trends Seminar" },
+          { "key": "C", "text": "Teambuilding Activity" },
+          { "key": "D", "text": "Goal-setting Exercise" }
         ]
       }
     ],
     "crops": [
-      { "file": "q001.jpg", "page": 2, "kind": "photo", "questionNumbers": [1], "box": [80, 60, 470, 940] },
-      { "file": "fig-q062.jpg", "page": 10, "kind": "graphic", "questionNumbers": [62, 63, 64], "box": [95, 510, 415, 945] }
+      { "file": "q001.jpg", "page": 3, "kind": "photo", "questionNumbers": [1], "box": [180, 155, 470, 845] },
+      { "file": "fig-q065.jpg", "page": 10, "kind": "graphic", "questionNumbers": [65, 66, 67], "box": [55, 80, 240, 480] }
     ],
     "warnings": []
   }
