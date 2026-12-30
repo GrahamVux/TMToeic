@@ -1,6 +1,6 @@
 import sharp from 'sharp'
-import { extractPdfPages } from './pdf-page-images'
-import { cutListeningScan } from './listening-scan'
+import { extractPdfPages, extractPdfPageTree } from './pdf-page-images'
+import { cutListeningScan, previewListeningPages } from './listening-scan'
 import type { ListeningScanInput } from '@toeic/shared'
 
 function singlePagePdf(jpeg: Buffer, rotate: number): Buffer {
@@ -32,6 +32,38 @@ function singlePagePdf(jpeg: Buffer, rotate: number): Buffer {
   return Buffer.concat(chunks)
 }
 
+function pdfWithCoverAndInheritedRotate(jpeg: Buffer): Buffer {
+  const chunks: Buffer[] = []
+  const offsets = [0]
+  const length = () => chunks.reduce((sum, chunk) => sum + chunk.length, 0)
+  const push = (chunk: Buffer | string) => chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk)
+  const add = (chunk: Buffer | string) => {
+    offsets.push(length())
+    push(chunk)
+  }
+  push('%PDF-1.4\n')
+  add('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n')
+  add('2 0 obj\n<< /Type /Pages /Rotate 90 /Count 2 /Kids [3 0 R 4 0 R] >>\nendobj\n')
+  // Page 1: text-only cover page without any JPEG XObject
+  add('3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 40 80] /Contents 5 0 R >>\nendobj\n')
+  // Page 2: scanned JPEG using indirect /Length 7 0 R
+  add('4 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 40 80] /Resources << /XObject << /Im0 6 0 R >> >> /Contents 5 0 R >>\nendobj\n')
+  add('5 0 obj\n<< /Length 0 >>\nstream\n\nendstream\nendobj\n')
+  add(Buffer.concat([
+    Buffer.from('6 0 obj\n<< /Type /XObject /Subtype /Image /Width 40 /Height 80 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length 7 0 R >>\nstream\n'),
+    jpeg,
+    Buffer.from('\nendstream\nendobj\n'),
+  ]))
+  add(`7 0 obj\n${jpeg.length}\nendobj\n`)
+  const xrefAt = length()
+  let xref = 'xref\n0 8\n'
+  xref += '0000000000 65535 f \n'
+  for (let id = 1; id <= 7; id++) xref += `${String(offsets[id]).padStart(10, '0')} 00000 n \n`
+  xref += `trailer\n<< /Size 8 /Root 1 0 R >>\nstartxref\n${xrefAt}\n%%EOF\n`
+  push(xref)
+  return Buffer.concat(chunks)
+}
+
 const draft = {
   code: 'YBM-LC-TEST-01',
   title: 'YBM Listening Test 1',
@@ -59,5 +91,38 @@ describe('Listening PDF page cuts', () => {
     const meta = await sharp(cut!).metadata()
     expect(meta.width).toBeLessThan(40)
     expect(meta.height).toBeGreaterThan(40)
+  })
+
+  it('preserves 1-based page numbers across text-only cover pages, inherited /Rotate, and indirect /Length', async () => {
+    const jpeg = await sharp({ create: { width: 40, height: 80, channels: 3, background: 'teal' } }).jpeg().toBuffer()
+    const pdf = pdfWithCoverAndInheritedRotate(jpeg)
+    const tree = extractPdfPageTree(pdf)
+    expect(tree.totalPages).toBe(2)
+    expect(tree.pages).toHaveLength(1)
+    expect(tree.pages[0]?.page).toBe(2)
+    expect(tree.pages[0]?.rotate).toBe(90)
+
+    const previews = await previewListeningPages(pdf)
+    expect(previews).toHaveLength(2)
+
+    const images = await cutListeningScan(pdf, {
+      ...draft,
+      crops: [{ file: 'q001.jpg', page: 2, kind: 'graphic', box: [0, 0, 1000, 1000] }],
+    })
+    expect(images.get('q001.jpg')?.[0]).toBe(0xff)
+  })
+
+  it('does not trim dark table headers on graphic crops or manual boxes', async () => {
+    const darkHeaderPage = await sharp({ create: { width: 100, height: 100, channels: 3, background: '#111111' } })
+      .composite([{ input: await sharp({ create: { width: 100, height: 70, channels: 3, background: '#ffffff' } }).png().toBuffer(), left: 0, top: 30 }])
+      .jpeg()
+      .toBuffer()
+    const pdf = singlePagePdf(darkHeaderPage, 0)
+    const images = await cutListeningScan(pdf, {
+      ...draft,
+      crops: [{ file: 'fig-q062.jpg', page: 1, kind: 'graphic', box: [0, 0, 1000, 1000] }],
+    })
+    const meta = await sharp(images.get('fig-q062.jpg')!).metadata()
+    expect(meta.height).toBe(100)
   })
 })

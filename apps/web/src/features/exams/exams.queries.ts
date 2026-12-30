@@ -139,7 +139,12 @@ export function packListeningScan(jsonText: string, pdf: File): Blob {
 
 export function usePreviewListeningScan() {
   return useMutation({
-    mutationFn: (file: Blob) => apiUpload<{ images: Record<string, string>; pages: string[] }>('/exams/import-listening-scan/preview', file, 'application/octet-stream'),
+    mutationFn: ({ file, includePages = true }: { file: Blob; includePages?: boolean }) =>
+      apiUpload<{ images: Record<string, string>; pages: string[] }>(
+        includePages ? '/exams/import-listening-scan/preview' : '/exams/import-listening-scan/preview?includePages=0',
+        file,
+        'application/octet-stream',
+      ),
   })
 }
 

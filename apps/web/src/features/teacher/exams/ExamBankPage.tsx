@@ -9,10 +9,11 @@ import { Badge, Card, Input } from '@/components/ui/Primitives'
 import { QueryErrorRedirect } from '@/features/errors/ErrorPages'
 import { packListeningScan, partName, useArchiveExam, useDeleteExam, useExams, useImportListeningScan, usePreviewListeningScan, usePublishExam, useUploadExamAudio } from '@/features/exams/exams.queries'
 import { ApiError } from '@/lib/api'
-import { ERROR_CODES, EXAM_STATUS_LABEL, importAuthoredExamSchema, listeningScanSchema, OPTION_KEYS, PART_SEED, type ExamStatus, type ExamSummaryDto, type ImportAuthoredExamInput, type ListeningScanInput, type Skill } from '@toeic/shared'
+import { ERROR_CODES, EXAM_STATUS_LABEL, mergeListeningScans, OPTION_KEYS, PART_SEED, type ExamStatus, type ExamSummaryDto, type ImportAuthoredExamInput, type ListeningScanInput, type Skill } from '@toeic/shared'
 import { ExamBundlePanel } from './ExamBundlePanel'
 import { ImportReview } from './ImportReview'
 import { ListeningScanReview } from './ListeningScanReview'
+import { parseExamJsonInput } from './listening-scan.utils'
 import { FileUp } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -53,15 +54,6 @@ function newExamCode() {
   return `GV-${Date.now().toString(36).toUpperCase()}`
 }
 
-function foreignPartCodes(raw: ImportAuthoredExamInput, skill: Skill) {
-  const codes = [
-    ...(raw.parts ?? []).map((p) => p.partCode),
-    ...(raw.groups ?? []).map((g) => g.partCode),
-    ...(raw.questions ?? []).map((q) => q.partCode),
-  ]
-  return [...new Set(codes.filter((code) => PART_SEED.find((p) => p.code === code)?.skill !== skill))]
-}
-
 function AuthoredImport({ skill }: { skill: Skill }) {
   const { user } = useAuth()
   const importExam = useImportAuthoredExam()
@@ -78,6 +70,9 @@ function AuthoredImport({ skill }: { skill: Skill }) {
   const [scan, setScan] = useState<{ name: string; draft: ListeningScanInput } | null>(null)
   const [scanPdf, setScanPdf] = useState<File | null>(null)
   const [scanReview, setScanReview] = useState<{ draft: ListeningScanInput; images: Record<string, string>; pages: string[] } | null>(null)
+  const [pasteMode, setPasteMode] = useState(false)
+  const [pastedJson, setPastedJson] = useState('')
+  const [mergePaste, setMergePaste] = useState('')
   const [notice, setNotice] = useState<CornerNoticeState | null>(null)
 
   function reportError(message: string) {
@@ -153,7 +148,7 @@ function AuthoredImport({ skill }: { skill: Skill }) {
     if (!scan || !scanPdf) return
     setNotice(null)
     try {
-      const result = await previewScan.mutateAsync(packListeningScan(JSON.stringify(scan.draft), scanPdf))
+      const result = await previewScan.mutateAsync({ file: packListeningScan(JSON.stringify(scan.draft), scanPdf), includePages: true })
       setScanReview({ draft: scan.draft, images: result.images, pages: result.pages })
     } catch (e) {
       reportError(e instanceof ApiError ? e.message : 'Không cắt được ảnh từ PDF.')
@@ -164,7 +159,7 @@ function AuthoredImport({ skill }: { skill: Skill }) {
     if (!scanPdf) return null
     setNotice(null)
     try {
-      const result = await previewScan.mutateAsync(packListeningScan(JSON.stringify(next), scanPdf))
+      const result = await previewScan.mutateAsync({ file: packListeningScan(JSON.stringify(next), scanPdf), includePages: false })
       return result.images
     } catch (e) {
       reportError(e instanceof ApiError ? e.message : 'Không cắt lại được ảnh.')
@@ -180,11 +175,18 @@ function AuthoredImport({ skill }: { skill: Skill }) {
       setScan(null)
       setScanPdf(null)
       setScanReview(null)
+      const audioError = await attachAudio(exam.id)
+      if (audioError) {
+        reportError(audioError)
+        return
+      }
+      const hadAudio = Boolean(audio)
+      setAudio(null)
       setNotice(
         flashNotice(
           exam.status === 'PUBLISHED'
-            ? `Đã thêm “${exam.title}” và cắt ảnh từ PDF.`
-            : `Đã thêm “${exam.title}” ở dạng bản nháp. Hãy kiểm tra đáp án trước khi xuất bản.`,
+            ? `Đã thêm “${exam.title}” và cắt ảnh từ PDF${hadAudio ? ' và đã gắn file nghe.' : '.'}`
+            : `Đã thêm “${exam.title}” ở dạng bản nháp${hadAudio ? ' và đã gắn file nghe' : ''}. Hãy kiểm tra đáp án trước khi xuất bản.`,
         ),
       )
     } catch (e) {
@@ -192,40 +194,52 @@ function AuthoredImport({ skill }: { skill: Skill }) {
     }
   }
 
-  async function onJsonFile(file: File) {
+  function applyJsonText(text: string, sourceName: string) {
     setNotice(null)
+    const result = parseExamJsonInput(text, skill)
+    if (!result.ok) {
+      reportError(result.error)
+      return
+    }
+    if (result.kind === 'scan') {
+      setPreview(null)
+      setScanReview(null)
+      setScan({ name: sourceName, draft: result.draft })
+      return
+    }
+    setScan(null)
+    setPreview(result.draft)
+  }
+
+  function applyMergeText(text: string, sourceName: string) {
+    if (!scan) return
+    setNotice(null)
+    const result = parseExamJsonInput(text, 'LISTENING')
+    if (!result.ok) {
+      reportError(result.error)
+      return
+    }
+    if (result.kind !== 'scan') {
+      reportError('Phần tiếp theo phải là JSON cùng định dạng Listening scan.')
+      return
+    }
+    const merged = mergeListeningScans(scan.draft, result.draft)
+    setScan({ name: `${scan.name} + ${sourceName}`, draft: merged })
+    setMergePaste('')
+    setNotice(
+      flashNotice(
+        merged.continued
+          ? `Đã ghép phần tiếp theo (hiện có ${merged.questions.length} câu, còn dừng ở câu ${merged.nextNumber ?? '?'}).`
+          : `Đã ghép đủ ${merged.questions.length} câu. Chọn PDF đề để xem và cắt ảnh.`,
+      ),
+    )
+  }
+
+  async function onJsonFile(file: File) {
     try {
-      const text = await file.text()
-      const raw = JSON.parse(text) as unknown
-      if (raw && typeof raw === 'object' && 'crops' in raw) {
-        const scanParsed = listeningScanSchema.safeParse(raw)
-        if (!scanParsed.success) {
-          reportError(scanParsed.error.issues.map((issue) => issue.message).join(' '))
-          return
-        }
-        setPreview(null)
-        setScanReview(null)
-        setScan({ name: file.name, draft: scanParsed.data })
-        return
-      }
-      setScan(null)
-      const parsed = importAuthoredExamSchema.safeParse(raw)
-      if (!parsed.success) {
-        reportError(parsed.error.issues.map((issue) => issue.message).join(' '))
-        return
-      }
-      const foreign = foreignPartCodes(parsed.data, skill)
-      if (foreign.length > 0) {
-        reportError(
-          skill === 'LISTENING'
-            ? 'File này có part Reading. Hãy mở tab Import đề Reading.'
-            : 'File này có part Listening. Hãy mở tab Import đề Listening.',
-        )
-        return
-      }
-      setPreview(parsed.data)
+      applyJsonText(await file.text(), file.name)
     } catch (e) {
-      reportError(e instanceof ApiError ? e.message : 'File JSON không hợp lệ hoặc mã đề đã tồn tại.')
+      reportError(e instanceof ApiError ? e.message : 'Không đọc được file JSON.')
     }
   }
 
@@ -255,6 +269,8 @@ function AuthoredImport({ skill }: { skill: Skill }) {
           images={scanReview.images}
           pages={scanReview.pages}
           busy={busy}
+          audioName={audio?.name ?? null}
+          onAudio={(file) => setAudio(file)}
           onCancel={() => setScanReview(null)}
           onRecut={recutScan}
           onSave={(next) => void saveScan(next)}
@@ -300,15 +316,68 @@ function AuthoredImport({ skill }: { skill: Skill }) {
           </a>
         ) : null}
         <div className="mt-4 space-y-3">
-          <FilePick
-            label="Chọn file JSON"
-            accept="application/json,.json"
-            chosen={scan?.name ?? null}
-            onFiles={(files) => {
-              const file = files[0]
-              if (file) void onJsonFile(file)
-            }}
-          />
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" variant={pasteMode ? 'paper' : 'gold'} className="px-3 py-1.5 text-xs" onClick={() => setPasteMode(false)}>
+              Chọn file .json
+            </Button>
+            <Button type="button" variant={pasteMode ? 'gold' : 'paper'} className="px-3 py-1.5 text-xs" onClick={() => setPasteMode(true)}>
+              Dán JSON từ Gemini
+            </Button>
+          </div>
+          {pasteMode ? (
+            <div className="space-y-2">
+              <textarea
+                rows={5}
+                value={pastedJson}
+                onChange={(e) => setPastedJson(e.target.value)}
+                placeholder="Dán nguyên nội dung JSON Gemini trả về vào đây (có thể kèm ```json ... ```)…"
+                className="w-full rounded-xl border border-ink/12 bg-cream px-3 py-2 font-mono text-xs outline-none focus:border-button focus:ring-2 focus:ring-button/30"
+              />
+              <Button type="button" variant="paper" disabled={!pastedJson.trim()} onClick={() => applyJsonText(pastedJson, 'json-dan-truc-tiep')}>
+                Đọc JSON vừa dán
+              </Button>
+            </div>
+          ) : (
+            <FilePick
+              label="Chọn file JSON"
+              accept="application/json,.json"
+              chosen={scan?.name ?? null}
+              onFiles={(files) => {
+                const file = files[0]
+                if (file) void onJsonFile(file)
+              }}
+            />
+          )}
+          {scan?.draft.continued ? (
+            <div className="space-y-2 rounded-xl border border-warn/40 bg-warn-soft p-3 text-xs text-ink">
+              <p className="font-semibold">
+                JSON hiện mới tới trước câu {scan.draft.nextNumber ?? '?'} (đã có {scan.draft.questions.length} câu). Hãy bảo Gemini trả tiếp phần còn lại rồi ghép vào đây:
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <FilePick
+                  label="Chọn file JSON phần tiếp"
+                  accept="application/json,.json"
+                  chosen={null}
+                  onFiles={(files) => {
+                    const file = files[0]
+                    if (file) void file.text().then((text) => applyMergeText(text, file.name))
+                  }}
+                />
+              </div>
+              <textarea
+                rows={3}
+                value={mergePaste}
+                onChange={(e) => setMergePaste(e.target.value)}
+                placeholder="Hoặc dán JSON phần tiếp theo vào đây để ghép…"
+                className="w-full rounded-xl border border-ink/12 bg-cream px-3 py-2 font-mono text-xs outline-none focus:border-button focus:ring-2 focus:ring-button/30"
+              />
+              {mergePaste.trim() ? (
+                <Button type="button" variant="paper" className="px-3 py-1.5 text-xs" onClick={() => applyMergeText(mergePaste, 'phan-tiep')}>
+                  Ghép phần tiếp theo
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
           {skill === 'LISTENING' ? (
             <FilePick
               label="Chọn file PDF đề"
@@ -322,7 +391,7 @@ function AuthoredImport({ skill }: { skill: Skill }) {
             />
           ) : null}
           {scan && scanPdf ? (
-            <Button loading={previewScan.isPending} disabled={busy} onClick={() => void openScanReview()}>
+            <Button loading={previewScan.isPending} disabled={busy || scan.draft.continued} onClick={() => void openScanReview()}>
               {previewScan.isPending ? 'Đang cắt ảnh…' : 'Xem và chỉnh sửa trước khi lưu'}
             </Button>
           ) : null}

@@ -147,26 +147,69 @@ export type ImportAuthoredExamInput = z.infer<typeof importAuthoredExamSchema>
 
 const scanBox = z.tuple([z.number(), z.number(), z.number(), z.number()])
 
+function optionalTrimmed(max: number) {
+  return z.preprocess((value) => {
+    if (value === null || value === undefined) return undefined
+    if (typeof value === 'string') {
+      const trimmed = value.trim()
+      return trimmed.length ? trimmed : undefined
+    }
+    return value
+  }, z.string().trim().max(max).optional())
+}
+
+function nullableTrimmed(max: number) {
+  return z.preprocess((value) => {
+    if (value === null || value === undefined) return null
+    if (typeof value === 'string') {
+      const trimmed = value.trim()
+      return trimmed.length ? trimmed : null
+    }
+    return value
+  }, z.string().trim().max(max).nullable().optional())
+}
+
+function emptyableTrimmed(max: number) {
+  return z.preprocess((value) => (value === null || value === undefined ? '' : value), z.string().trim().max(max).default(''))
+}
+
+function optionalAnswer() {
+  return z.preprocess((value) => {
+    if (value === null || value === undefined) return null
+    if (typeof value === 'string') {
+      const cleaned = value.trim().toUpperCase().replace(/[^A-D]/g, '')
+      if (!cleaned) return null
+      if (cleaned.length === 1) return cleaned
+    }
+    return value
+  }, z.enum(['A', 'B', 'C', 'D']).nullable().optional())
+}
+
+function optionalFromNull<S extends z.ZodType>(schema: S) {
+  return z.preprocess((value) => (value === null ? undefined : value), schema.optional())
+}
+
 /** JSON Gemini returns for one Listening booklet. The PDF is uploaded beside it; boxes are cut from that PDF. */
 export const listeningScanSchema = z.object({
-  sourceFile: z.string().trim().max(200).optional(),
-  testNo: z.number().int().min(1).max(99).optional(),
+  sourceFile: optionalTrimmed(200),
+  testNo: optionalFromNull(z.number().int().min(1).max(99)),
   code: z
     .string()
     .trim()
-    .min(3)
-    .max(40)
-    .regex(/^[A-Za-z0-9._-]+$/, 'Chỉ dùng chữ, số, . _ -'),
-  title: z.string().trim().min(3).max(200),
-  durationSeconds: z.number().int().min(60).max(4 * 3600).default(45 * 60),
-  continued: z.boolean().optional(),
+    .min(3, 'Mã đề cần ít nhất 3 ký tự.')
+    .max(40, 'Mã đề tối đa 40 ký tự.')
+    .regex(/^[A-Za-z0-9._-]+$/, 'Mã đề chỉ dùng chữ, số, dấu chấm, gạch dưới hoặc gạch ngang.'),
+  title: z.string().trim().min(3, 'Tên đề cần ít nhất 3 ký tự.').max(200, 'Tên đề tối đa 200 ký tự.'),
+  durationSeconds: z.preprocess((v) => (v === null || v === undefined ? 45 * 60 : v), z.number().int().min(60).max(4 * 3600).default(45 * 60)),
+  continued: z.preprocess((v) => (v === null ? undefined : v), z.boolean().optional()),
   nextNumber: z.number().int().nullable().optional(),
   pages: z
     .array(
       z.object({
         page: z.number().int().min(1).max(80),
-        role: z.enum(['skip', 'part1-photos', 'part3-4']).optional(),
-        rotationDegrees: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]).default(0),
+        role: optionalFromNull(z.enum(['skip', 'part1-photos', 'part3-4'])),
+        rotationDegrees: z.preprocess((v) => (v === null || v === undefined ? 0 : v), z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]).default(0)),
+        note: optionalTrimmed(200),
       }),
     )
     .max(80)
@@ -176,8 +219,8 @@ export const listeningScanSchema = z.object({
       z.object({
         key: z.string().trim().min(1).max(40),
         partCode: z.enum(['PART_3', 'PART_4']),
-        instructions: z.string().trim().max(1000).optional(),
-        imageFile: z.string().trim().min(1).max(80).nullable().optional(),
+        instructions: optionalTrimmed(1000),
+        imageFile: nullableTrimmed(80),
       }),
     )
     .max(40)
@@ -187,15 +230,16 @@ export const listeningScanSchema = z.object({
       z.object({
         number: z.number().int().min(1).max(100),
         partCode: z.enum(['PART_1', 'PART_2', 'PART_3', 'PART_4']),
-        prompt: z.string().trim().max(5000).default(''),
-        groupKey: z.string().trim().min(1).max(40).optional(),
-        imageFile: z.string().trim().min(1).max(80).optional(),
-        answer: z.enum(['A', 'B', 'C', 'D']).nullable().optional(),
+        prompt: emptyableTrimmed(5000),
+        groupKey: optionalTrimmed(40),
+        imageFile: optionalTrimmed(80),
+        explanation: optionalTrimmed(4000),
+        answer: optionalAnswer(),
         options: z
           .array(
             z.object({
               key: z.enum(OPTION_KEYS),
-              text: z.string().trim().max(2000).default(''),
+              text: emptyableTrimmed(2000),
             }),
           )
           .min(2)
@@ -209,18 +253,209 @@ export const listeningScanSchema = z.object({
       z.object({
         file: z.string().trim().min(1).max(80),
         page: z.number().int().min(1).max(80),
-        kind: z.enum(['photo', 'graphic']).optional(),
+        kind: optionalFromNull(z.enum(['photo', 'graphic'])),
         /** Set when an editor dragged this box. The server then cuts that box instead of guessing the photograph. */
-        manual: z.boolean().optional(),
-        questionNumbers: z.array(z.number().int()).max(10).optional(),
+        manual: z.preprocess((v) => (v === null ? undefined : v), z.boolean().optional()),
+        questionNumbers: optionalFromNull(z.array(z.number().int()).max(10)),
         box: scanBox,
       }),
     )
     .max(40)
     .default([]),
-  warnings: z.array(z.string().max(300)).max(200).optional(),
+  warnings: optionalFromNull(z.array(z.string().max(300)).max(200)),
 })
 export type ListeningScanInput = z.infer<typeof listeningScanSchema>
+
+/** Strips UTF-8 BOM and markdown code fences (```json ... ```) when teachers paste directly from Gemini chat. */
+export function cleanJsonText(raw: string): string {
+  const withoutBom = raw.replace(/^\uFEFF/, '').trim()
+  const fenced = /^```(?:json)?\s*\r?\n([\s\S]*?)\r?\n?```$/i.exec(withoutBom)
+  return (fenced ? fenced[1] : withoutBom).trim()
+}
+
+function groupRangeFromKey(key: string): { start: number; end: number } | null {
+  const match = /^q?(\d+)-(\d+)$/i.exec(key.trim())
+  if (!match) return null
+  const start = Number(match[1])
+  const end = Number(match[2])
+  return start <= end ? { start, end } : null
+}
+
+function defaultGroupKeyFor(partCode: 'PART_3' | 'PART_4', number: number): string {
+  const base = partCode === 'PART_3' ? 32 : 71
+  const max = partCode === 'PART_3' ? 70 : 100
+  const start = base + Math.max(0, Math.floor((number - base) / 3)) * 3
+  const end = Math.min(max, start + 2)
+  return `q${start}-${end}`
+}
+
+function defaultGroupInstructions(partCode: 'PART_3' | 'PART_4', key: string): string {
+  const range = groupRangeFromKey(key)
+  const kind = partCode === 'PART_3' ? 'conversation' : 'talk'
+  if (!range) return `Questions refer to the following ${kind}.`
+  return `Questions ${range.start} through ${range.end} refer to the following ${kind}.`
+}
+
+/**
+ * Normalizes Gemini Listening JSON:
+ * - Strips "(A) " markers if copied into option text.
+ * - Cleans Part 1 / Part 2 fields (no groupKey, Part 2 A-C only, Part 1 photo link from crops).
+ * - Deduplicates Part 3/4 shared graphics: moves question.imageFile up to group.imageFile and clears duplicates.
+ * - Synthesizes any missing Part 3/4 groups referenced by questions or graphic crops.
+ */
+export function normalizeListeningScan(draft: ListeningScanInput): ListeningScanInput {
+  const crops = draft.crops.map((crop) => ({ ...crop }))
+  const groupsMap = new Map(draft.groups.map((g) => [g.key, { ...g }]))
+
+  const questions = draft.questions.map((q) => {
+    let options = [...q.options]
+      .sort((a, b) => a.key.localeCompare(b.key))
+      .map((opt) => ({
+        ...opt,
+        text: opt.text.replace(/^\([A-D]\)\s+/i, '').trim(),
+      }))
+
+    if (q.partCode === 'PART_2' && options.length === 4 && q.answer !== 'D') {
+      const optD = options.find((o) => o.key === 'D')
+      if (optD && optD.text === '') {
+        options = options.filter((o) => o.key !== 'D')
+      }
+    }
+
+    if (q.partCode === 'PART_1') {
+      let imageFile = q.imageFile
+      if (!imageFile) {
+        const photoCrop = crops.find((c) => c.kind !== 'graphic' && c.questionNumbers?.includes(q.number))
+          ?? crops.find((c) => c.kind !== 'graphic' && c.file === `q${String(q.number).padStart(3, '0')}.jpg`)
+        if (photoCrop) imageFile = photoCrop.file
+      }
+      return {
+        ...q,
+        groupKey: undefined,
+        imageFile,
+        options,
+      }
+    }
+
+    if (q.partCode === 'PART_2') {
+      return {
+        ...q,
+        prompt: '',
+        groupKey: undefined,
+        imageFile: undefined,
+        options,
+      }
+    }
+
+    // PART_3 / PART_4
+    let groupKey = q.groupKey
+    if (!groupKey) {
+      for (const existing of groupsMap.values()) {
+        const range = groupRangeFromKey(existing.key)
+        if (range && q.number >= range.start && q.number <= range.end) {
+          groupKey = existing.key
+          break
+        }
+      }
+      groupKey ??= defaultGroupKeyFor(q.partCode, q.number)
+    }
+
+    let group = groupsMap.get(groupKey)
+    if (!group) {
+      group = {
+        key: groupKey,
+        partCode: q.partCode,
+        instructions: defaultGroupInstructions(q.partCode, groupKey),
+        imageFile: null,
+      }
+      groupsMap.set(groupKey, group)
+    } else if (group.partCode !== q.partCode) {
+      group.partCode = q.partCode
+    }
+
+    if (q.imageFile) {
+      if (!group.imageFile) group.imageFile = q.imageFile
+      return {
+        ...q,
+        groupKey,
+        imageFile: group.imageFile === q.imageFile ? undefined : q.imageFile,
+        options,
+      }
+    }
+
+    return {
+      ...q,
+      groupKey,
+      options,
+    }
+  })
+
+  // Attach unlinked graphic crops to matching Part 3/4 groups
+  for (const crop of crops) {
+    const isGraphic = crop.kind === 'graphic' || crop.file.startsWith('fig-')
+    if (!isGraphic || !crop.questionNumbers?.length) continue
+    for (const num of crop.questionNumbers) {
+      const q = questions.find((item) => item.number === num && (item.partCode === 'PART_3' || item.partCode === 'PART_4'))
+      if (q?.groupKey) {
+        const group = groupsMap.get(q.groupKey)
+        if (group && !group.imageFile) group.imageFile = crop.file
+        if (q.imageFile && group?.imageFile === q.imageFile) q.imageFile = undefined
+      }
+    }
+  }
+
+  const groups = [...groupsMap.values()].sort((a, b) => {
+    const ra = groupRangeFromKey(a.key)?.start ?? 999
+    const rb = groupRangeFromKey(b.key)?.start ?? 999
+    return ra - rb || a.key.localeCompare(b.key)
+  })
+  questions.sort((a, b) => a.number - b.number)
+
+  return {
+    ...draft,
+    groups,
+    questions,
+    crops,
+  }
+}
+
+/** Merges a continuation Listening JSON (`continued: true`) into the earlier draft and normalizes the combined result. */
+export function mergeListeningScans(base: ListeningScanInput, next: ListeningScanInput): ListeningScanInput {
+  const pageMap = new Map(base.pages.map((p) => [p.page, p]))
+  for (const p of next.pages) pageMap.set(p.page, { ...pageMap.get(p.page), ...p })
+
+  const groupMap = new Map(base.groups.map((g) => [g.key, g]))
+  for (const g of next.groups) {
+    const prev = groupMap.get(g.key)
+    groupMap.set(g.key, {
+      ...prev,
+      ...g,
+      instructions: g.instructions || prev?.instructions,
+      imageFile: g.imageFile ?? prev?.imageFile ?? null,
+    })
+  }
+
+  const questionMap = new Map(base.questions.map((q) => [q.number, q]))
+  for (const q of next.questions) questionMap.set(q.number, q)
+
+  const cropMap = new Map(base.crops.map((c) => [c.file, c]))
+  for (const c of next.crops) cropMap.set(c.file, c)
+
+  const warnings = [...new Set([...(base.warnings ?? []), ...(next.warnings ?? [])])]
+
+  return normalizeListeningScan({
+    ...base,
+    sourceFile: next.sourceFile ?? base.sourceFile,
+    testNo: next.testNo ?? base.testNo,
+    continued: Boolean(next.continued),
+    nextNumber: next.continued ? (next.nextNumber ?? null) : null,
+    pages: [...pageMap.values()].sort((a, b) => a.page - b.page),
+    groups: [...groupMap.values()],
+    questions: [...questionMap.values()],
+    crops: [...cropMap.values()],
+    warnings: warnings.length ? warnings : undefined,
+  })
+}
 
 const importAssetInput = z.object({
   objectKey: z.string().trim().min(1).max(500),

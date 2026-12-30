@@ -128,7 +128,69 @@ describe('import a Listening PDF with Gemini crop boxes', () => {
     expect(preview.body.images['q001.jpg'].length).toBeGreaterThan(20)
     expect(preview.body.pages).toHaveLength(1)
     expect(preview.body.pages[0].length).toBeGreaterThan(20)
+    const recut = await admin.agent.post('/api/v1/exams/import-listening-scan/preview?includePages=0').set('x-toeic-client', 'web').set('content-type', 'application/octet-stream').send(body)
+    expect(recut.status).toBe(200)
+    expect(recut.body.pages).toHaveLength(0)
     const rows = await db.select().from(exams).where(eq(exams.code, code))
     expect(rows).toHaveLength(0)
+  })
+
+  it('normalizes nullable fields, deduplicates Part 3 shared graphics onto the group, and synthesizes missing groups', async () => {
+    const jpeg = await sharp({ create: { width: 40, height: 80, channels: 3, background: 'green' } }).jpeg().toBuffer()
+    const code = `YBM-NORM-${Date.now()}`
+    const body = pack(
+      {
+        code,
+        title: 'YBM Normalized',
+        durationSeconds: 2700,
+        pages: [{ page: 1, role: 'part3-4', rotationDegrees: 0, note: 'Q62-64, fig-q062' }],
+        groups: [],
+        questions: [
+          {
+            number: 62,
+            partCode: 'PART_3',
+            prompt: 'Look at the graphic.',
+            groupKey: 'q62-64',
+            imageFile: 'fig-q062.jpg',
+            answer: '(a)',
+            options: [
+              { key: 'A', text: '(A) Item 1' },
+              { key: 'B', text: '(B) Item 2' },
+              { key: 'C', text: '(C) Item 3' },
+              { key: 'D', text: '(D) Item 4' },
+            ],
+          },
+          {
+            number: 63,
+            partCode: 'PART_3',
+            prompt: 'What is discussed?',
+            groupKey: 'q62-64',
+            imageFile: 'fig-q062.jpg',
+            answer: null,
+            options: [
+              { key: 'A', text: 'A schedule' },
+              { key: 'B', text: 'A budget' },
+              { key: 'C', text: 'A location' },
+              { key: 'D', text: 'A product' },
+            ],
+          },
+        ],
+        crops: [{ file: 'fig-q062.jpg', page: 1, kind: 'graphic', questionNumbers: [62, 63, 64], box: [0, 0, 1000, 1000] }],
+      },
+      singlePagePdf(jpeg),
+    )
+
+    const created = await admin.agent.post('/api/v1/exams/import-listening-scan').set('x-toeic-client', 'web').set('content-type', 'application/octet-stream').send(body)
+    expect(created.status).toBe(201)
+    expect(created.body.status).toBe('DRAFT')
+
+    const content = await admin.get(`/exams/${created.body.id}/content`)
+    expect(content.body.groups).toHaveLength(1)
+    expect(content.body.groups[0].key).toBe('q62-64')
+    expect(content.body.groups[0].imageAssetId).toEqual(expect.any(String))
+    expect(content.body.questions[0].imageAssetId).toBeNull()
+    expect(content.body.questions[1].imageAssetId).toBeNull()
+    expect(content.body.questions[0].options[0].text).toBe('Item 1')
+    expect(content.body.questions[0].options[0].correct).toBe(true)
   })
 })
