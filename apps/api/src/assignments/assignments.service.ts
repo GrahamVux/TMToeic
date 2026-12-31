@@ -13,8 +13,9 @@ import {
   type Skill,
   splitFillAlternatives,
   type StudentAssignmentStatus,
+  type UpdateAssignmentInput,
 } from '@toeic/shared'
-import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, ne, sql } from 'drizzle-orm'
 import { AuditService } from '../audit/audit.service'
 import { AppException } from '../common/app-exception'
 import type { AuthUser } from '../common/decorators'
@@ -23,6 +24,7 @@ import {
   assignmentImages,
   assignmentStudents,
   assignments,
+  classes,
   classMembers,
   classTeachers,
   attemptAnswers,
@@ -39,6 +41,7 @@ import {
   type AssignmentRow,
 } from '../db/schema'
 import { AttemptsService } from '../exams/attempts.service'
+import { planAudioTracks, type AudioPartInfo } from '../exams/exam-audio'
 import { AssetStoreService } from '../storage/asset-store.service'
 import { buildAssignmentReport, type ReportQuestion, type ReportStudent } from './result-sheet'
 
@@ -61,8 +64,10 @@ export class AssignmentsService {
     if (bad.length) throw AppException.badRequest(`Đề không có part: ${bad.join(', ')}`)
     const partCodes = examPartRows.map((p) => p.code).filter((c) => input.partCodes.includes(c))
 
-    const studentIds = await this.resolveStudents(actor, input.studentIds)
-    if (studentIds.length === 0) throw AppException.badRequest('Chưa có học viên nào để giao bài')
+    const studentIds = await this.resolveStudents(actor, { studentIds: input.studentIds, classIds: input.classIds })
+    if (studentIds.length === 0) {
+      throw AppException.badRequest(input.classIds?.length ? 'Lớp đã chọn chưa có học viên đang hoạt động' : 'Chưa có học viên nào để giao bài')
+    }
 
     const dueAt = input.dueAt ? new Date(input.dueAt) : null
     if (dueAt && Number.isNaN(dueAt.getTime())) throw AppException.badRequest('Ngày hạn không hợp lệ')
@@ -91,7 +96,7 @@ export class AssignmentsService {
       actorId: actor.id,
       entityType: 'assignment',
       entityId: id,
-      metadata: { examId: exam.id, partCodes, studentCount: studentIds.length },
+      metadata: { examId: exam.id, partCodes, studentCount: studentIds.length, ...(input.classIds?.length ? { classIds: input.classIds } : {}) },
       ip: actor.ip,
     })
     const [dto] = await this.toDtos([await this.requireRow(id)])
@@ -107,8 +112,10 @@ export class AssignmentsService {
     const [part] = await this.db.select().from(parts).where(eq(parts.code, FILL_PART_CODE)).limit(1)
     if (!part) throw AppException.badRequest('Chưa có dạng bài điền từ')
 
-    const studentIds = await this.resolveStudents(actor, input.studentIds)
-    if (studentIds.length === 0) throw AppException.badRequest('Chưa có học viên nào để giao bài')
+    const studentIds = await this.resolveStudents(actor, { studentIds: input.studentIds, classIds: input.classIds })
+    if (studentIds.length === 0) {
+      throw AppException.badRequest(input.classIds?.length ? 'Lớp đã chọn chưa có học viên đang hoạt động' : 'Chưa có học viên nào để giao bài')
+    }
     const dueAt = input.dueAt ? new Date(input.dueAt) : null
     if (dueAt && Number.isNaN(dueAt.getTime())) throw AppException.badRequest('Ngày hạn không hợp lệ')
     const publish = input.publish !== false
@@ -177,7 +184,7 @@ export class AssignmentsService {
       actorId: actor.id,
       entityType: 'assignment',
       entityId: id,
-      metadata: { fillBlank: true, blanks: blanks.length, studentCount: studentIds.length },
+      metadata: { fillBlank: true, blanks: blanks.length, studentCount: studentIds.length, ...(input.classIds?.length ? { classIds: input.classIds } : {}) },
       ip: actor.ip,
     })
     const row = await this.requireRow(id)
@@ -350,6 +357,82 @@ export class AssignmentsService {
     return (await this.toDtos([await this.requireRow(id)]))[0]
   }
 
+  async update(actor: Actor, id: string, input: UpdateAssignmentInput): Promise<AssignmentDto> {
+    await this.requireRow(id)
+    const dueAt = input.dueAt ? new Date(input.dueAt) : null
+    if (dueAt && Number.isNaN(dueAt.getTime())) throw AppException.badRequest('Ngày hạn không hợp lệ')
+    await this.db.update(assignments).set({ dueAt, updatedAt: new Date() }).where(eq(assignments.id, id))
+    await this.audit.log({
+      action: 'ASSIGNMENT_UPDATED',
+      actorId: actor.id,
+      entityType: 'assignment',
+      entityId: id,
+      metadata: { dueAt: dueAt?.toISOString() ?? null },
+      ip: actor.ip,
+    })
+    return (await this.toDtos([await this.requireRow(id)]))[0]
+  }
+
+  async reopen(actor: Actor, id: string): Promise<AssignmentDto> {
+    const row = await this.requireRow(id)
+    if (row.status === 'PUBLISHED') return (await this.toDtos([row]))[0]
+    const [exam] = await this.db.select().from(exams).where(eq(exams.id, row.examId)).limit(1)
+    const validFillDraft = exam?.source === FILL_EXAM_SOURCE && exam.status === 'DRAFT'
+    if (!exam || (exam.status !== 'PUBLISHED' && !validFillDraft)) {
+      throw AppException.conflict('Đề gốc đã lưu trữ hoặc chưa xuất bản, không thể mở lại bài tập.')
+    }
+    await this.db
+      .update(assignments)
+      .set({ status: 'PUBLISHED', publishedAt: row.publishedAt ?? new Date(), updatedAt: new Date() })
+      .where(eq(assignments.id, id))
+    await this.audit.log({ action: 'ASSIGNMENT_REOPENED', actorId: actor.id, entityType: 'assignment', entityId: id, ip: actor.ip })
+    return (await this.toDtos([await this.requireRow(id)]))[0]
+  }
+
+  async remove(actor: Actor, id: string): Promise<void> {
+    const row = await this.requireRow(id)
+    const [exam] = await this.db.select().from(exams).where(eq(exams.id, row.examId)).limit(1)
+    const imageRows = await this.db
+      .select({ assetId: assignmentImages.assetId })
+      .from(assignmentImages)
+      .where(eq(assignmentImages.assignmentId, id))
+
+    const assetIds: string[] = []
+    if (row.audioAssetId) assetIds.push(row.audioAssetId)
+    for (const img of imageRows) assetIds.push(img.assetId)
+
+    let deleteDraftFillExam = false
+    if (exam?.source === FILL_EXAM_SOURCE && exam.status === 'DRAFT') {
+      const [{ n }] = await this.db
+        .select({ n: sql<number>`count(*)::int` })
+        .from(assignments)
+        .where(and(eq(assignments.examId, row.examId), ne(assignments.id, id)))
+      if (n === 0) {
+        deleteDraftFillExam = true
+        if (exam.sourceAssetId) assetIds.push(exam.sourceAssetId)
+      }
+    }
+
+    await this.db.transaction(async (tx) => {
+      await tx.delete(attempts).where(eq(attempts.assignmentId, id))
+      await tx.delete(assignments).where(eq(assignments.id, id))
+      if (deleteDraftFillExam) {
+        await tx.delete(attempts).where(eq(attempts.examId, row.examId))
+        await tx.delete(exams).where(eq(exams.id, row.examId))
+      }
+    })
+
+    await this.assetStore.discard(assetIds)
+    await this.audit.log({
+      action: 'ASSIGNMENT_DELETED',
+      actorId: actor.id,
+      entityType: 'assignment',
+      entityId: id,
+      metadata: { title: row.title, examId: row.examId },
+      ip: actor.ip,
+    })
+  }
+
   private async requireRow(id: string): Promise<AssignmentRow> {
     const [row] = await this.db.select().from(assignments).where(eq(assignments.id, id)).limit(1)
     if (!row) throw AppException.notFound('Không tìm thấy bài tập')
@@ -363,20 +446,61 @@ export class AssignmentsService {
     return exam
   }
 
-  private async resolveStudents(actor: Actor, ids: string[] | undefined): Promise<string[]> {
-    const scope = actor.role === 'TEACHER' ? await this.teacherStudentIds(actor.id) : null
-    if (ids && ids.length > 0) {
-      if (scope && ids.some((id) => !scope.includes(id))) throw AppException.badRequest('Danh sách học viên không hợp lệ')
+  private async resolveStudents(actor: Actor, target: { studentIds?: string[]; classIds?: string[] }): Promise<string[]> {
+    const hasClassIds = Boolean(target.classIds && target.classIds.length > 0)
+    const hasStudentIds = Boolean(target.studentIds && target.studentIds.length > 0)
+
+    if (!hasClassIds && !hasStudentIds) {
+      if (actor.role === 'TEACHER') return this.teacherStudentIds(actor.id)
+      const rows = await this.db.select({ id: users.id }).from(users).where(and(eq(users.role, 'STUDENT'), eq(users.status, 'ACTIVE')))
+      return rows.map((r) => r.id)
+    }
+
+    const picked = new Set<string>()
+
+    if (hasClassIds) {
+      const uniqueClassIds = [...new Set(target.classIds!)]
+      const existingClasses = await this.db
+        .select({ id: classes.id })
+        .from(classes)
+        .where(inArray(classes.id, uniqueClassIds))
+      if (existingClasses.length !== uniqueClassIds.length) {
+        throw AppException.badRequest('Danh sách lớp không hợp lệ')
+      }
+      if (actor.role === 'TEACHER') {
+        const managed = await this.db
+          .select({ classId: classTeachers.classId })
+          .from(classTeachers)
+          .where(and(eq(classTeachers.userId, actor.id), inArray(classTeachers.classId, uniqueClassIds)))
+        if (managed.length !== uniqueClassIds.length) {
+          throw AppException.badRequest('Bạn không phụ trách lớp đã chọn')
+        }
+      }
+      const classStudents = await this.db
+        .select({ id: users.id })
+        .from(classMembers)
+        .innerJoin(users, eq(users.id, classMembers.userId))
+        .where(and(inArray(classMembers.classId, uniqueClassIds), eq(users.role, 'STUDENT'), eq(users.status, 'ACTIVE')))
+      for (const row of classStudents) picked.add(row.id)
+    }
+
+    if (hasStudentIds) {
+      const uniqueStudentIds = [...new Set(target.studentIds!)]
+      const scope = actor.role === 'TEACHER' ? await this.teacherStudentIds(actor.id) : null
+      if (scope && uniqueStudentIds.some((id) => !scope.includes(id))) {
+        throw AppException.badRequest('Danh sách học viên không hợp lệ')
+      }
       const rows = await this.db
         .select({ id: users.id })
         .from(users)
-        .where(and(inArray(users.id, ids), eq(users.role, 'STUDENT'), eq(users.status, 'ACTIVE')))
-      if (rows.length !== ids.length) throw AppException.badRequest('Danh sách học viên không hợp lệ')
-      return rows.map((r) => r.id)
+        .where(and(inArray(users.id, uniqueStudentIds), eq(users.role, 'STUDENT'), eq(users.status, 'ACTIVE')))
+      if (rows.length !== uniqueStudentIds.length) {
+        throw AppException.badRequest('Danh sách học viên không hợp lệ')
+      }
+      for (const row of rows) picked.add(row.id)
     }
-    if (scope) return scope
-    const rows = await this.db.select({ id: users.id }).from(users).where(and(eq(users.role, 'STUDENT'), eq(users.status, 'ACTIVE')))
-    return rows.map((r) => r.id)
+
+    return [...picked]
   }
 
   /** Active students in the classes this teacher manages. */
@@ -398,7 +522,7 @@ export class AssignmentsService {
     }
   }
 
-  private async examPartsOf(examId: string): Promise<ExamPartDto[]> {
+  private async examPartsWithAudioOf(examId: string): Promise<Array<{ dto: ExamPartDto; audio: AudioPartInfo }>> {
     const rows = await this.db
       .select({ ep: examParts, part: parts, skill: skills.code })
       .from(examParts)
@@ -407,13 +531,25 @@ export class AssignmentsService {
       .where(eq(examParts.examId, examId))
       .orderBy(asc(examParts.displayOrder))
     return rows.map((x) => ({
-      code: x.part.code,
-      name: x.part.name,
-      skill: x.skill as Skill,
-      questionStart: x.ep.questionStart,
-      questionEnd: x.ep.questionEnd,
-      questionCount: x.ep.questionEnd - x.ep.questionStart + 1,
+      dto: {
+        code: x.part.code,
+        name: x.part.name,
+        skill: x.skill as Skill,
+        questionStart: x.ep.questionStart,
+        questionEnd: x.ep.questionEnd,
+        questionCount: x.ep.questionEnd - x.ep.questionStart + 1,
+      },
+      audio: {
+        code: x.part.code,
+        skill: x.skill,
+        audioAssetId: x.ep.audioAssetId,
+      },
     }))
+  }
+
+  private async examPartsOf(examId: string): Promise<ExamPartDto[]> {
+    const rows = await this.examPartsWithAudioOf(examId)
+    return rows.map((r) => r.dto)
   }
 
   private async toDtos(rows: AssignmentRow[], studentId?: string): Promise<AssignmentDto[]> {
@@ -423,8 +559,8 @@ export class AssignmentsService {
     const examIds = [...new Set(rows.map((r) => r.examId))]
     const examRows = await this.db.select().from(exams).where(inArray(exams.id, examIds))
     const examById = new Map(examRows.map((e) => [e.id, e]))
-    const partsByExam = new Map<string, ExamPartDto[]>()
-    for (const examId of examIds) partsByExam.set(examId, await this.examPartsOf(examId))
+    const partsByExam = new Map<string, Array<{ dto: ExamPartDto; audio: AudioPartInfo }>>()
+    for (const examId of examIds) partsByExam.set(examId, await this.examPartsWithAudioOf(examId))
 
     const countRows = await this.db
       .select({ assignmentId: assignmentStudents.assignmentId, n: sql<number>`count(*)::int` })
@@ -447,6 +583,24 @@ export class AssignmentsService {
       .groupBy(assignmentImages.assignmentId)
     const imageCount = new Map(imageRows.map((r) => [r.assignmentId, r.n]))
 
+    const classRows = await this.db
+      .selectDistinct({
+        assignmentId: assignmentStudents.assignmentId,
+        id: classes.id,
+        name: classes.name,
+      })
+      .from(assignmentStudents)
+      .innerJoin(classMembers, eq(classMembers.userId, assignmentStudents.userId))
+      .innerJoin(classes, eq(classes.id, classMembers.classId))
+      .where(inArray(assignmentStudents.assignmentId, ids))
+      .orderBy(asc(classes.name))
+    const classesByAssignment = new Map<string, Array<{ id: string; name: string }>>()
+    for (const row of classRows) {
+      const list = classesByAssignment.get(row.assignmentId) ?? []
+      list.push({ id: row.id, name: row.name })
+      classesByAssignment.set(row.assignmentId, list)
+    }
+
     const myAttempts = studentId
       ? await this.db
           .select()
@@ -457,8 +611,21 @@ export class AssignmentsService {
 
     return rows.map((a) => {
       const exam = examById.get(a.examId)
-      const allParts = partsByExam.get(a.examId) ?? []
+      const examPartEntries = partsByExam.get(a.examId) ?? []
+      const allParts = examPartEntries.map((x) => x.dto)
+      const allAudioParts = examPartEntries.map((x) => x.audio)
       const selected = allParts.filter((p) => a.partCodes.includes(p.code))
+      const listeningSelected = selected.filter((p) => p.skill === 'LISTENING')
+      let audioReady = true
+      if (listeningSelected.length > 0 && a.audioAssetId === null) {
+        const planned = planAudioTracks({
+          examAssetId: exam?.audioAssetId ?? null,
+          examParts: allAudioParts,
+          scopeCodes: a.partCodes,
+        })
+        const covered = new Set(planned.flatMap((t) => t.partCodes))
+        audioReady = listeningSelected.every((lp) => covered.has(lp.code))
+      }
       const totalQuestions = selected.reduce((s, p) => s + p.questionCount, 0)
       const mine = myAttempts.find((t) => t.assignmentId === a.id)
       const myStatus = this.deriveStatus(mine?.status ?? null, a.dueAt)
@@ -479,7 +646,9 @@ export class AssignmentsService {
         studentCount: studentCount.get(a.id) ?? 0,
         submittedCount: submittedCount.get(a.id) ?? 0,
         hasAudio: a.audioAssetId !== null,
+        audioReady,
         imageCount: imageCount.get(a.id) ?? 0,
+        classes: classesByAssignment.get(a.id) ?? [],
         wholeExam: allParts.length > 0 && allParts.every((p) => p.code.startsWith('PART_') && a.partCodes.includes(p.code)),
         fillBlank: exam?.source === FILL_EXAM_SOURCE || selected.some((p) => p.code === FILL_PART_CODE),
         inBank: exam?.status === 'PUBLISHED',

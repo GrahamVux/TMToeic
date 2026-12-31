@@ -23,7 +23,7 @@ export class ClassesService {
   async create(input: CreateClassInput): Promise<ClassSummaryDto> {
     try {
       const [row] = await this.db.insert(classes).values({ name: input.name }).returning()
-      return { id: row.id, name: row.name, memberCount: 0, closedAt: null, teachers: [] }
+      return { id: row.id, name: row.name, memberCount: 0, activeMemberCount: 0, closedAt: null, teachers: [] }
     } catch (err) {
       if (isUniqueViolation(err)) throw AppException.conflict('Đã có lớp trùng tên')
       throw err
@@ -132,9 +132,11 @@ export class ClassesService {
         name: classes.name,
         closedAt: classes.closedAt,
         memberCount: sql<number>`count(${classMembers.userId})::int`,
+        activeMemberCount: sql<number>`count(case when ${users.status} = 'ACTIVE' and ${users.role} = 'STUDENT' then 1 end)::int`,
       })
       .from(classes)
       .leftJoin(classMembers, eq(classMembers.classId, classes.id))
+      .leftJoin(users, eq(users.id, classMembers.userId))
       .groupBy(classes.id, classes.name, classes.closedAt, classes.createdAt)
       .orderBy(asc(classes.createdAt))
     const teacherRows = await this.db

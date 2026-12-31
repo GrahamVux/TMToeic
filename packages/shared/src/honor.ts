@@ -425,6 +425,8 @@ export type ClassSummaryDto = {
   id: string
   name: string
   memberCount: number
+  /** Active student accounts currently in this class. */
+  activeMemberCount?: number
   /** Set when an admin closed the class. Null while the class still accepts students. */
   closedAt: string | null
   teachers: ClassTeacherDto[]

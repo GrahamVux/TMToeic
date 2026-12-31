@@ -1,5 +1,5 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Req, Res } from '@nestjs/common'
-import { createAssignmentSchema, createFillAssignmentSchema } from '@toeic/shared'
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, Req, Res } from '@nestjs/common'
+import { createAssignmentSchema, createFillAssignmentSchema, updateAssignmentSchema } from '@toeic/shared'
 import type { Request, Response } from 'express'
 import { assertTeacherGrant } from '../auth/permissions'
 import { clientIp, CurrentUser, Roles, type AuthUser } from '../common/decorators'
@@ -70,11 +70,34 @@ export class AssignmentsController {
   }
 
   @Roles('TEACHER', 'ADMIN')
+  @Patch(':id')
+  update(@CurrentUser() user: AuthUser, @Param('id', new ParseUUIDPipe()) id: string, @Body() body: unknown, @Req() req: Request) {
+    assertTeacherGrant(user, 'manageAssignments')
+    return this.assignments.update(actorOf(user, req), id, parse(updateAssignmentSchema, body))
+  }
+
+  @Roles('TEACHER', 'ADMIN')
   @Post(':id/close')
   @HttpCode(200)
   close(@CurrentUser() user: AuthUser, @Param('id', new ParseUUIDPipe()) id: string, @Req() req: Request) {
     assertTeacherGrant(user, 'manageAssignments')
     return this.assignments.close(actorOf(user, req), id)
+  }
+
+  @Roles('TEACHER', 'ADMIN')
+  @Post(':id/reopen')
+  @HttpCode(200)
+  reopen(@CurrentUser() user: AuthUser, @Param('id', new ParseUUIDPipe()) id: string, @Req() req: Request) {
+    assertTeacherGrant(user, 'manageAssignments')
+    return this.assignments.reopen(actorOf(user, req), id)
+  }
+
+  @Roles('TEACHER', 'ADMIN')
+  @Delete(':id')
+  @HttpCode(204)
+  remove(@CurrentUser() user: AuthUser, @Param('id', new ParseUUIDPipe()) id: string, @Req() req: Request) {
+    assertTeacherGrant(user, 'manageAssignments')
+    return this.assignments.remove(actorOf(user, req), id)
   }
 
   /** Listening file students hear while doing this homework. */

@@ -1,6 +1,15 @@
 import { audioContentType, examKeys } from '@/features/exams/exams.queries'
 import { api, apiUpload } from '@/lib/api'
-import type { AssignmentDetailDto, AssignmentDto, AttemptDto, CreateAssignmentInput, CreateFillAssignmentInput, ExamSummaryDto, ImportAuthoredExamInput } from '@toeic/shared'
+import type {
+  AssignmentDetailDto,
+  AssignmentDto,
+  AttemptDto,
+  CreateAssignmentInput,
+  CreateFillAssignmentInput,
+  ExamSummaryDto,
+  ImportAuthoredExamInput,
+  UpdateAssignmentInput,
+} from '@toeic/shared'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 const MAX_AUDIO_BYTES = 80 * 1024 * 1024
@@ -90,6 +99,34 @@ export function useCloseAssignment() {
   return useMutation({
     mutationFn: (id: string) => api<AssignmentDto>(`/assignments/${id}/close`, { method: 'POST' }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: assignmentKeys.all }),
+  })
+}
+
+export function useUpdateAssignment() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, input }: { id: string; input: UpdateAssignmentInput }) =>
+      api<AssignmentDto>(`/assignments/${id}`, { method: 'PATCH', body: input }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: assignmentKeys.all }),
+  })
+}
+
+export function useReopenAssignment() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => api<AssignmentDto>(`/assignments/${id}/reopen`, { method: 'POST' }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: assignmentKeys.all }),
+  })
+}
+
+export function useDeleteAssignment() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => api<void>(`/assignments/${id}`, { method: 'DELETE' }),
+    onSuccess: (_, id) => {
+      qc.removeQueries({ queryKey: assignmentKeys.one(id) })
+      void qc.invalidateQueries({ queryKey: assignmentKeys.all })
+    },
   })
 }
 

@@ -18,8 +18,19 @@ export const createAssignmentSchema = z.object({
     .optional(),
   /** Empty / omitted = every active student. */
   studentIds: z.array(z.uuid()).max(500).optional(),
+  /** Class ids to assign to all active students in those classes. */
+  classIds: z.array(z.uuid()).max(100).optional(),
   publish: z.boolean().default(true),
 })
+export const updateAssignmentSchema = z.object({
+  dueAt: z
+    .string()
+    .trim()
+    .refine((s) => !Number.isNaN(Date.parse(s)), 'Ngày hạn không hợp lệ')
+    .nullable(),
+})
+export type UpdateAssignmentInput = z.infer<typeof updateAssignmentSchema>
+
 export type CreateAssignmentInput = z.infer<typeof createAssignmentSchema>
 
 const fillItemSchema = z.object({
@@ -42,6 +53,7 @@ export const createFillAssignmentSchema = z
       .refine((s) => !Number.isNaN(Date.parse(s)), 'Ngày hạn không hợp lệ')
       .optional(),
     studentIds: z.array(z.uuid()).max(500).optional(),
+    classIds: z.array(z.uuid()).max(100).optional(),
     publish: z.boolean().default(true),
     items: z.array(fillItemSchema).min(1, 'Thêm ít nhất một câu').max(40),
   })
@@ -99,6 +111,10 @@ export type AssignmentDto = {
   fillBlank: boolean
   /** True when the underlying paper is published in the exam bank. */
   inBank: boolean
+  /** True when every Listening part in scope has playable audio (assignment audio or exam bank audio); always true for Reading-only homework. */
+  audioReady?: boolean
+  /** Distinct classes of the assigned students, ordered by name. */
+  classes?: Array<{ id: string; name: string }>
   /** Present on the student list / start payload. */
   myProgress?: {
     status: StudentAssignmentStatus

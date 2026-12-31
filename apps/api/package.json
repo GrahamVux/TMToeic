@@ -13,6 +13,7 @@
     "seed:accounts": "node --liftoff-only ../../node_modules/tsx/dist/cli.mjs scripts/seed-sample-accounts.ts",
     "seed:vocab": "node --liftoff-only ../../node_modules/tsx/dist/cli.mjs scripts/seed-sample-vocab.ts",
     "seed:students": "node --liftoff-only ../../node_modules/tsx/dist/cli.mjs scripts/seed-test-students.ts",
+    "seed:100": "node --liftoff-only ../../node_modules/tsx/dist/cli.mjs scripts/seed-100-students.ts",
     "assets:upload": "tsx scripts/upload-zip.ts",
     "assets:sync": "tsx scripts/sync-assets.ts",
     "import:explore": "tsx scripts/explore-test.ts",

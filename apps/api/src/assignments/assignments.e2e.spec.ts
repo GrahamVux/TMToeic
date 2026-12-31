@@ -303,6 +303,144 @@ describe('Assignments (e2e)', () => {
     expect(res.status).toBe(409)
     expect(res.body.error.message).toContain('cả bộ đề')
   })
+
+  it('updates due date, closes, reopens, returns classes, and deletes an assignment', async () => {
+    const cls = await admin.post('/classes').send({ name: `Lớp Test ${++seq}-${Date.now()}` })
+    expect(cls.status).toBe(201)
+    const classId = cls.body.id as string
+    const s2 = await newStudent('Học viên Lớp')
+    expect(
+      (
+        await admin.agent
+          .put('/api/v1/classes/members')
+          .set(CSRF_HEADER, CSRF_HEADER_VALUE)
+          .send({ userId: studentId, classId })
+      ).status,
+    ).toBe(200)
+    expect(
+      (
+        await admin.agent
+          .put('/api/v1/classes/members')
+          .set(CSRF_HEADER, CSRF_HEADER_VALUE)
+          .send({ userId: s2.id, classId })
+      ).status,
+    ).toBe(200)
+
+    const imported = await admin.post('/exams/import-authored').send(authored(`GV-MGT-${++seq}-${Date.now()}`))
+    expect(imported.status).toBe(201)
+
+    const pastDue = new Date(Date.now() - 60_000).toISOString()
+    const created = await admin.post('/assignments').send({
+      title: 'Quản lý bài tập',
+      examId: imported.body.id,
+      partCodes: ['PART_5'],
+      durationSeconds: 300,
+      dueAt: pastDue,
+      studentIds: [studentId, s2.id],
+    })
+    expect(created.status).toBe(201)
+    const id = created.body.id as string
+
+    const listed = await admin.get('/assignments')
+    expect(listed.status).toBe(200)
+    const item = (listed.body as Array<{ id: string; classes?: Array<{ id: string; name: string }>; audioReady?: boolean }>).find((x) => x.id === id)
+    expect(item?.classes).toEqual([{ id: classId, name: cls.body.name }])
+    expect(item?.audioReady).toBe(true)
+
+    expect((await student.post(`/assignments/${id}/start`).send({})).status).toBe(403)
+
+    const nextDue = new Date(Date.now() + 86_400_000).toISOString()
+    const extended = await admin.agent
+      .patch(`/api/v1/assignments/${id}`)
+      .set(CSRF_HEADER, CSRF_HEADER_VALUE)
+      .send({ dueAt: nextDue })
+    expect(extended.status).toBe(200)
+    expect(new Date(extended.body.dueAt as string).getTime()).toBeGreaterThan(Date.now())
+
+    expect((await student.post(`/assignments/${id}/start`).send({})).status).toBe(200)
+
+    const closed = await admin.post(`/assignments/${id}/close`).send({})
+    expect(closed.status).toBe(200)
+    expect(closed.body.status).toBe('CLOSED')
+    expect((await s2.c.post(`/assignments/${id}/start`).send({})).status).toBe(403)
+
+    const reopened = await admin.post(`/assignments/${id}/reopen`).send({})
+    expect(reopened.status).toBe(200)
+    expect(reopened.body.status).toBe('PUBLISHED')
+    expect((await s2.c.post(`/assignments/${id}/start`).send({})).status).toBe(200)
+
+    const deleted = await admin.agent.delete(`/api/v1/assignments/${id}`).set(CSRF_HEADER, CSRF_HEADER_VALUE)
+    expect(deleted.status).toBe(204)
+    expect((await admin.get(`/assignments/${id}`)).status).toBe(404)
+  })
+
+  it('assigns homework to one or multiple classes via classIds', async () => {
+    const clsA = await admin.post('/classes').send({ name: `Lớp A ${++seq}-${Date.now()}` })
+    const clsB = await admin.post('/classes').send({ name: `Lớp B ${++seq}-${Date.now()}` })
+    expect(clsA.status).toBe(201)
+    expect(clsB.status).toBe(201)
+
+    const hv1 = await newStudent('HV Lớp A')
+    const hv2 = await newStudent('HV Lớp B')
+    const hv3 = await newStudent('HV Chưa Xếp Lớp')
+
+    expect(
+      (
+        await admin.agent
+          .put('/api/v1/classes/members')
+          .set(CSRF_HEADER, CSRF_HEADER_VALUE)
+          .send({ userId: hv1.id, classId: clsA.body.id })
+      ).status,
+    ).toBe(200)
+    expect(
+      (
+        await admin.agent
+          .put('/api/v1/classes/members')
+          .set(CSRF_HEADER, CSRF_HEADER_VALUE)
+          .send({ userId: hv2.id, classId: clsB.body.id })
+      ).status,
+    ).toBe(200)
+
+    const imported = await admin.post('/exams/import-authored').send(authored(`GV-CLS-${++seq}-${Date.now()}`))
+    expect(imported.status).toBe(201)
+
+    const singleClass = await admin.post('/assignments').send({
+      title: 'Giao 1 lớp A',
+      examId: imported.body.id,
+      partCodes: ['PART_5'],
+      durationSeconds: 300,
+      classIds: [clsA.body.id],
+    })
+    expect(singleClass.status).toBe(201)
+    expect(singleClass.body.studentCount).toBe(1)
+    expect(singleClass.body.classes).toEqual([{ id: clsA.body.id, name: clsA.body.name }])
+    expect((await hv1.c.post(`/assignments/${singleClass.body.id}/start`).send({})).status).toBe(200)
+    expect((await hv2.c.post(`/assignments/${singleClass.body.id}/start`).send({})).status).toBe(403)
+    expect((await hv3.c.post(`/assignments/${singleClass.body.id}/start`).send({})).status).toBe(403)
+
+    const multiClass = await admin.post('/assignments').send({
+      title: 'Giao 2 lớp A và B',
+      examId: imported.body.id,
+      partCodes: ['PART_5'],
+      durationSeconds: 300,
+      classIds: [clsA.body.id, clsB.body.id],
+    })
+    expect(multiClass.status).toBe(201)
+    expect(multiClass.body.studentCount).toBe(2)
+    expect(multiClass.body.classes).toHaveLength(2)
+    expect((await hv1.c.post(`/assignments/${multiClass.body.id}/start`).send({})).status).toBe(200)
+    expect((await hv2.c.post(`/assignments/${multiClass.body.id}/start`).send({})).status).toBe(200)
+    expect((await hv3.c.post(`/assignments/${multiClass.body.id}/start`).send({})).status).toBe(403)
+
+    const fillClass = await admin.post('/assignments/fill').send({
+      title: 'Điền từ lớp A',
+      durationSeconds: 300,
+      classIds: [clsA.body.id],
+      items: [{ prompt: 'We ___ the contract.', answers: ['signed'] }],
+    })
+    expect(fillClass.status).toBe(201)
+    expect(fillClass.body.studentCount).toBe(1)
+  })
 })
 
 describe('Assignment audio and sheet images', () => {
