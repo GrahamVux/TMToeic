@@ -2,17 +2,24 @@ import { Inject, Injectable } from '@nestjs/common'
 import {
   type AssignmentDetailDto,
   type AssignmentDto,
+  type AssignmentKind,
   type AssignmentProgressDto,
+  type CompleteVocabGameAssignmentInput,
+  type CompleteVocabGameAssignmentResultDto,
   type CreateAssignmentInput,
   type CreateFillAssignmentInput,
+  type CreateVocabGameAssignmentInput,
   type ExamPartDto,
   FILL_EXAM_SOURCE,
   FILL_PART_CODE,
   FILL_QUESTION_TYPE,
   FOCUS_MIN_AWAY_SECONDS,
+  getPetItemLabel,
+  type PetFoodId,
   type Skill,
   splitFillAlternatives,
   type StudentAssignmentStatus,
+  UNASSIGNED_VOCAB_SET,
   type UpdateAssignmentInput,
 } from '@toeic/shared'
 import { and, asc, desc, eq, inArray, ne, sql } from 'drizzle-orm'
@@ -23,6 +30,7 @@ import { DB, type Db } from '../db/database.module'
 import {
   assignmentImages,
   assignmentStudents,
+  assignmentVocabSubmissions,
   assignments,
   classes,
   classMembers,
@@ -36,13 +44,19 @@ import {
   questionGroups,
   questionOptions,
   questions,
+  rewardPointLedger,
   skills,
   users,
+  vocabEntries,
+  vocabSets,
+  vocabUnits,
   type AssignmentRow,
 } from '../db/schema'
 import { AttemptsService } from '../exams/attempts.service'
 import { planAudioTracks, type AudioPartInfo } from '../exams/exam-audio'
+import { PetsService } from '../pets/pets.service'
 import { AssetStoreService } from '../storage/asset-store.service'
+import { StudyService } from '../study/study.service'
 import { buildAssignmentReport, type ReportQuestion, type ReportStudent } from './result-sheet'
 
 type Actor = Pick<AuthUser, 'id' | 'role'> & { ip?: string }
@@ -54,6 +68,8 @@ export class AssignmentsService {
     private readonly audit: AuditService,
     private readonly assetStore: AssetStoreService,
     private readonly attemptsService: AttemptsService,
+    private readonly petsService: PetsService,
+    private readonly studyService: StudyService,
   ) {}
 
   async create(actor: Actor, input: CreateAssignmentInput): Promise<AssignmentDto> {
@@ -188,13 +204,268 @@ export class AssignmentsService {
       ip: actor.ip,
     })
     const row = await this.requireRow(id)
-    await this.assetStore.archiveExamSource(row.examId, { title: input.title, description: input.description, durationSeconds: input.durationSeconds, items: input.items }, actor.id)
+    if (row.examId) {
+      await this.assetStore.archiveExamSource(row.examId, { title: input.title, description: input.description, durationSeconds: input.durationSeconds, items: input.items }, actor.id)
+    }
     return (await this.toDtos([row]))[0]
+  }
+
+  /** Assign a vocab game (MATCH, QUIZ, SPELL, MIX) on a vocab set unit with optional one-time reward. */
+  async createVocabGame(actor: Actor, input: CreateVocabGameAssignmentInput): Promise<AssignmentDto> {
+    if (input.vocabSetId === UNASSIGNED_VOCAB_SET) {
+      throw AppException.badRequest('Không thể giao bộ từ chưa phân loại.')
+    }
+    const [vset] = await this.db
+      .select({ id: vocabSets.id, title: vocabSets.title })
+      .from(vocabSets)
+      .where(eq(vocabSets.id, input.vocabSetId))
+      .limit(1)
+    if (!vset) throw AppException.notFound('Không tìm thấy bộ từ vựng.')
+
+    const [vunit] = await this.db
+      .select({ id: vocabUnits.id })
+      .from(vocabUnits)
+      .where(and(eq(vocabUnits.setId, input.vocabSetId), eq(vocabUnits.position, input.unitIndex)))
+      .limit(1)
+    if (!vunit) throw AppException.notFound(`Không tìm thấy Unit ${input.unitIndex} trong bộ từ này.`)
+
+    const [{ n: validWordCount }] = await this.db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(vocabEntries)
+      .where(
+        and(
+          eq(vocabEntries.unitId, vunit.id),
+          sql`coalesce(trim(${vocabEntries.meaning}), '') <> ''`,
+          sql`coalesce(trim(${vocabEntries.partOfSpeech}), '') <> ''`,
+        ),
+      )
+
+    const minWords = input.gameKind === 'SPELL' ? 1 : 4
+    if (validWordCount < minWords) {
+      throw AppException.badRequest(
+        `Unit ${input.unitIndex} chỉ có ${validWordCount} từ hợp lệ (cần tối thiểu ${minWords} từ cho chế độ ${input.gameKind}).`,
+      )
+    }
+
+    const studentIds = await this.resolveStudents(actor, { studentIds: input.studentIds, classIds: input.classIds })
+    if (studentIds.length === 0) {
+      throw AppException.badRequest(input.classIds?.length ? 'Lớp đã chọn chưa có học viên đang hoạt động' : 'Chưa có học viên nào để giao bài')
+    }
+
+    const dueAt = input.dueAt ? new Date(input.dueAt) : null
+    if (dueAt && Number.isNaN(dueAt.getTime())) throw AppException.badRequest('Ngày hạn không hợp lệ')
+
+    const publish = input.publish !== false
+    const rewardConfig =
+      input.rewardPoints > 0 || (input.foodId && input.foodQty)
+        ? {
+            rewardPoints: input.rewardPoints,
+            foodId: input.foodId ?? null,
+            foodQty: input.foodId ? (input.foodQty ?? 0) : 0,
+          }
+        : null
+
+    const vocabGameConfig = {
+      vocabSetId: vset.id,
+      vocabSetTitle: vset.title,
+      unitIndex: input.unitIndex,
+      gameKind: input.gameKind,
+      wordCount: validWordCount,
+    }
+
+    const id = await this.db.transaction(async (tx) => {
+      const [row] = await tx
+        .insert(assignments)
+        .values({
+          title: input.title,
+          description: input.description,
+          createdBy: actor.id,
+          assignmentKind: 'VOCAB_GAME',
+          examId: null,
+          partCodes: [],
+          durationSeconds: 0,
+          vocabGameConfig,
+          rewardConfig,
+          dueAt,
+          status: publish ? 'PUBLISHED' : 'DRAFT',
+          publishedAt: publish ? new Date() : null,
+        })
+        .returning({ id: assignments.id })
+      await tx.insert(assignmentStudents).values(studentIds.map((userId) => ({ assignmentId: row.id, userId })))
+      return row.id
+    })
+
+    await this.audit.log({
+      action: publish ? 'ASSIGNMENT_PUBLISHED' : 'ASSIGNMENT_CREATED',
+      actorId: actor.id,
+      entityType: 'assignment',
+      entityId: id,
+      metadata: {
+        kind: 'VOCAB_GAME',
+        vocabGameConfig,
+        rewardConfig,
+        studentCount: studentIds.length,
+        ...(input.classIds?.length ? { classIds: input.classIds } : {}),
+      },
+      ip: actor.ip,
+    })
+
+    return (await this.toDtos([await this.requireRow(id)]))[0]
+  }
+
+  /** Student finishes a vocab game assignment. Grants configured rewards once on first completion. */
+  async completeVocabGame(
+    userId: string,
+    assignmentId: string,
+    input: CompleteVocabGameAssignmentInput,
+    now = new Date(),
+  ): Promise<CompleteVocabGameAssignmentResultDto> {
+    const row = await this.requireRow(assignmentId)
+    if (row.assignmentKind !== 'VOCAB_GAME' || !row.vocabGameConfig) {
+      throw AppException.badRequest('Bài tập này không phải dạng trò chơi từ vựng.')
+    }
+    if (row.status === 'DRAFT') throw AppException.notFound('Không tìm thấy bài tập')
+    if (row.status === 'CLOSED') throw AppException.forbidden('Bài tập đã đóng')
+
+    const [assigned] = await this.db
+      .select({ userId: assignmentStudents.userId })
+      .from(assignmentStudents)
+      .where(and(eq(assignmentStudents.assignmentId, assignmentId), eq(assignmentStudents.userId, userId)))
+      .limit(1)
+    if (!assigned) throw AppException.forbidden('Bạn không được giao bài tập này.')
+
+    const [existing] = await this.db
+      .select({ id: assignmentVocabSubmissions.id })
+      .from(assignmentVocabSubmissions)
+      .where(and(eq(assignmentVocabSubmissions.assignmentId, assignmentId), eq(assignmentVocabSubmissions.userId, userId)))
+      .limit(1)
+
+    if (!existing && row.dueAt && row.dueAt.getTime() < now.getTime()) {
+      throw AppException.forbidden('Đã hết hạn nộp bài')
+    }
+
+    const cfg = row.vocabGameConfig
+    const rewardCfg = row.rewardConfig
+    let firstCompletion = false
+    let rewardPointsAwarded = 0
+    let rewardFoodId: PetFoodId | null = null
+    let rewardFoodQty = 0
+
+    await this.db.transaction(async (tx) => {
+      const [inserted] = await tx
+        .insert(assignmentVocabSubmissions)
+        .values({
+          assignmentId,
+          userId,
+          gameKind: cfg.gameKind,
+          score: input.score,
+          totalItems: input.totalItems,
+          rewardGranted: false,
+          rewardPointsAwarded: 0,
+          rewardFoodId: null,
+          rewardFoodQty: 0,
+          completedAt: now,
+        })
+        .onConflictDoNothing({ target: [assignmentVocabSubmissions.assignmentId, assignmentVocabSubmissions.userId] })
+        .returning({ id: assignmentVocabSubmissions.id })
+
+      if (inserted) {
+        firstCompletion = true
+        const pts = Math.max(0, rewardCfg?.rewardPoints ?? 0)
+        const foodId = rewardCfg?.foodId ?? null
+        const foodQty = foodId ? Math.max(0, rewardCfg?.foodQty ?? 0) : 0
+
+        if (pts > 0) {
+          await tx
+            .update(users)
+            .set({ rewardPoints: sql`${users.rewardPoints} + ${pts}`, updatedAt: now })
+            .where(eq(users.id, userId))
+          await tx.insert(rewardPointLedger).values({
+            userId,
+            delta: pts,
+            reason: `Hoàn thành bài tập game "${row.title}"`,
+            source: 'VOCAB_GAME_ASSIGNMENT',
+            createdAt: now,
+          })
+          rewardPointsAwarded = pts
+        }
+        if (foodId && foodQty > 0) {
+          await this.petsService.grantInventoryTx(tx, userId, foodId, foodQty, now)
+          rewardFoodId = foodId
+          rewardFoodQty = foodQty
+        }
+
+        const hasReward = rewardPointsAwarded > 0 || (rewardFoodId !== null && rewardFoodQty > 0)
+        await tx
+          .update(assignmentVocabSubmissions)
+          .set({
+            rewardGranted: hasReward,
+            rewardPointsAwarded,
+            rewardFoodId,
+            rewardFoodQty,
+          })
+          .where(eq(assignmentVocabSubmissions.id, inserted.id))
+      } else {
+        // Preserve original completed_at so replay never shifts quest/streak windows or on-time status.
+        await tx
+          .update(assignmentVocabSubmissions)
+          .set({
+            score: sql`greatest(${assignmentVocabSubmissions.score}, ${input.score})`,
+            totalItems: input.totalItems,
+          })
+          .where(and(eq(assignmentVocabSubmissions.assignmentId, assignmentId), eq(assignmentVocabSubmissions.userId, userId)))
+      }
+    })
+
+    // Record SRS reviews & daily-capped vocab_game_logs XP (never bypasses VOCAB_GAME_DAILY_XP_CAP).
+    const gameRes = await this.studyService.completeGame(
+      userId,
+      {
+        gameKind: cfg.gameKind,
+        deckLabel: `${cfg.vocabSetTitle} · Unit ${cfg.unitIndex}`.slice(0, 160),
+        score: input.score,
+        totalItems: input.totalItems,
+        reviewedCards: input.reviewedCards,
+      },
+      now,
+    )
+
+    if (firstCompletion) {
+      await this.audit.log({
+        action: 'ASSIGNMENT_VOCAB_GAME_COMPLETED',
+        actorId: userId,
+        entityType: 'assignment',
+        entityId: assignmentId,
+        metadata: {
+          score: input.score,
+          totalItems: input.totalItems,
+          rewardPointsAwarded,
+          rewardFoodId,
+          rewardFoodQty,
+          rewardFoodLabel: rewardFoodId ? getPetItemLabel(rewardFoodId) : null,
+        },
+      })
+    }
+
+    return {
+      score: input.score,
+      totalItems: input.totalItems,
+      firstCompletion,
+      rewardPointsAwarded,
+      rewardFoodId,
+      rewardFoodQty,
+      xpAwarded: gameRes.xpAwarded,
+      todayGameXp: gameRes.todayGameXp,
+      dailyCap: gameRes.dailyCap,
+    }
   }
 
   /** Publish the cloze paper into the exam bank so it can be practiced and assigned again. */
   async saveToBank(actor: Actor, id: string): Promise<AssignmentDto> {
     const row = await this.requireRow(id)
+    if (row.assignmentKind === 'VOCAB_GAME' || !row.examId) {
+      throw AppException.badRequest('Chỉ lưu bài điền từ vào bộ đề')
+    }
     const [exam] = await this.db.select().from(exams).where(eq(exams.id, row.examId)).limit(1)
     if (!exam || exam.source !== FILL_EXAM_SOURCE) throw AppException.badRequest('Chỉ lưu bài điền từ vào bộ đề')
     if (exam.status === 'ARCHIVED') throw AppException.conflict('Đề đã được lưu trữ')
@@ -242,6 +513,9 @@ export class AssignmentsService {
   async report(actor: Actor, id: string): Promise<{ body: Buffer; filename: string }> {
     if (actor.role === 'STUDENT') throw AppException.forbidden('Học viên không xuất báo cáo lớp')
     const row = await this.requireRow(id)
+    if (row.assignmentKind === 'VOCAB_GAME' || !row.examId) {
+      throw AppException.conflict('Báo cáo Excel chỉ có cho bài tập giao cả bộ đề.')
+    }
     const [dto] = await this.toDtos([row])
     if (!dto.wholeExam) throw AppException.conflict('Báo cáo Excel chỉ có khi bài tập giao cả bộ đề.')
     const roster = await this.progressFor(id, dto.parts)
@@ -300,7 +574,10 @@ export class AssignmentsService {
     const row = await this.requireRow(id)
     if (row.status === 'PUBLISHED') return (await this.toDtos([row]))[0]
     if (row.status === 'CLOSED') throw AppException.conflict('Bài tập đã đóng')
-    await this.requirePublishedExam(row.examId)
+    if (row.assignmentKind !== 'VOCAB_GAME') {
+      if (!row.examId) throw AppException.badRequest('Bài tập thiếu đề thi gốc.')
+      await this.requirePublishedExam(row.examId)
+    }
     await this.db.update(assignments).set({ status: 'PUBLISHED', publishedAt: new Date(), updatedAt: new Date() }).where(eq(assignments.id, id))
     await this.audit.log({ action: 'ASSIGNMENT_PUBLISHED', actorId: actor.id, entityType: 'assignment', entityId: id, ip: actor.ip })
     return (await this.toDtos([await this.requireRow(id)]))[0]
@@ -310,6 +587,9 @@ export class AssignmentsService {
   async uploadAudio(actor: Actor, id: string, raw: unknown, contentType: string, filename: string) {
     if (!this.assetStore.enabled) throw AppException.badRequest('Chưa cấu hình kho file. Không lưu được audio.')
     const row = await this.requireRow(id)
+    if (row.assignmentKind === 'VOCAB_GAME' || !row.examId) {
+      throw AppException.badRequest('Bài tập trò chơi từ vựng không dùng file nghe.')
+    }
     const selected = (await this.examPartsOf(row.examId)).filter((p) => row.partCodes.includes(p.code))
     if (!selected.some((p) => p.skill === 'LISTENING')) throw AppException.badRequest('Bài tập này không có part Listening.')
     const body = Buffer.isBuffer(raw) ? raw : null
@@ -329,7 +609,10 @@ export class AssignmentsService {
   /** One scanned exam page. Students see these while doing the homework. */
   async uploadImage(actor: Actor, id: string, raw: unknown, contentType: string, filename: string) {
     if (!this.assetStore.enabled) throw AppException.badRequest('Chưa cấu hình kho file. Không lưu được ảnh.')
-    await this.requireRow(id)
+    const row = await this.requireRow(id)
+    if (row.assignmentKind === 'VOCAB_GAME') {
+      throw AppException.badRequest('Bài tập trò chơi từ vựng không dùng ảnh đề.')
+    }
     const body = Buffer.isBuffer(raw) ? raw : null
     if (!body || body.length === 0) throw AppException.badRequest('Thiếu ảnh đề.')
     if (body.length > MAX_IMAGE_BYTES) throw AppException.badRequest('Mỗi ảnh tối đa 8MB.')
@@ -376,10 +659,13 @@ export class AssignmentsService {
   async reopen(actor: Actor, id: string): Promise<AssignmentDto> {
     const row = await this.requireRow(id)
     if (row.status === 'PUBLISHED') return (await this.toDtos([row]))[0]
-    const [exam] = await this.db.select().from(exams).where(eq(exams.id, row.examId)).limit(1)
-    const validFillDraft = exam?.source === FILL_EXAM_SOURCE && exam.status === 'DRAFT'
-    if (!exam || (exam.status !== 'PUBLISHED' && !validFillDraft)) {
-      throw AppException.conflict('Đề gốc đã lưu trữ hoặc chưa xuất bản, không thể mở lại bài tập.')
+    if (row.assignmentKind !== 'VOCAB_GAME') {
+      if (!row.examId) throw AppException.conflict('Bài tập thiếu đề gốc.')
+      const [exam] = await this.db.select().from(exams).where(eq(exams.id, row.examId)).limit(1)
+      const validFillDraft = exam?.source === FILL_EXAM_SOURCE && exam.status === 'DRAFT'
+      if (!exam || (exam.status !== 'PUBLISHED' && !validFillDraft)) {
+        throw AppException.conflict('Đề gốc đã lưu trữ hoặc chưa xuất bản, không thể mở lại bài tập.')
+      }
     }
     await this.db
       .update(assignments)
@@ -391,7 +677,9 @@ export class AssignmentsService {
 
   async remove(actor: Actor, id: string): Promise<void> {
     const row = await this.requireRow(id)
-    const [exam] = await this.db.select().from(exams).where(eq(exams.id, row.examId)).limit(1)
+    const exam = row.examId
+      ? (await this.db.select().from(exams).where(eq(exams.id, row.examId)).limit(1))[0] ?? null
+      : null
     const imageRows = await this.db
       .select({ assetId: assignmentImages.assetId })
       .from(assignmentImages)
@@ -402,7 +690,7 @@ export class AssignmentsService {
     for (const img of imageRows) assetIds.push(img.assetId)
 
     let deleteDraftFillExam = false
-    if (exam?.source === FILL_EXAM_SOURCE && exam.status === 'DRAFT') {
+    if (row.examId && exam?.source === FILL_EXAM_SOURCE && exam.status === 'DRAFT') {
       const [{ n }] = await this.db
         .select({ n: sql<number>`count(*)::int` })
         .from(assignments)
@@ -416,7 +704,7 @@ export class AssignmentsService {
     await this.db.transaction(async (tx) => {
       await tx.delete(attempts).where(eq(attempts.assignmentId, id))
       await tx.delete(assignments).where(eq(assignments.id, id))
-      if (deleteDraftFillExam) {
+      if (deleteDraftFillExam && row.examId) {
         await tx.delete(attempts).where(eq(attempts.examId, row.examId))
         await tx.delete(exams).where(eq(exams.id, row.examId))
       }
@@ -556,8 +844,8 @@ export class AssignmentsService {
     if (!rows.length) return []
     const ids = rows.map((r) => r.id)
     await this.closeTimedOut(ids, studentId)
-    const examIds = [...new Set(rows.map((r) => r.examId))]
-    const examRows = await this.db.select().from(exams).where(inArray(exams.id, examIds))
+    const examIds = [...new Set(rows.map((r) => r.examId).filter((x): x is string => Boolean(x)))]
+    const examRows = examIds.length ? await this.db.select().from(exams).where(inArray(exams.id, examIds)) : []
     const examById = new Map(examRows.map((e) => [e.id, e]))
     const partsByExam = new Map<string, Array<{ dto: ExamPartDto; audio: AudioPartInfo }>>()
     for (const examId of examIds) partsByExam.set(examId, await this.examPartsWithAudioOf(examId))
@@ -574,7 +862,18 @@ export class AssignmentsService {
       .from(attempts)
       .where(and(inArray(attempts.assignmentId, ids), inArray(attempts.status, ['SUBMITTED', 'EXPIRED'])))
       .groupBy(attempts.assignmentId)
-    const submittedCount = new Map(submittedRows.map((r) => [r.assignmentId, r.n]))
+    const submittedVocabRows = await this.db
+      .select({ assignmentId: assignmentVocabSubmissions.assignmentId, n: sql<number>`count(*)::int` })
+      .from(assignmentVocabSubmissions)
+      .where(inArray(assignmentVocabSubmissions.assignmentId, ids))
+      .groupBy(assignmentVocabSubmissions.assignmentId)
+    const submittedCount = new Map<string, number>()
+    for (const r of submittedRows) {
+      if (r.assignmentId) submittedCount.set(r.assignmentId, (submittedCount.get(r.assignmentId) ?? 0) + r.n)
+    }
+    for (const r of submittedVocabRows) {
+      submittedCount.set(r.assignmentId, (submittedCount.get(r.assignmentId) ?? 0) + r.n)
+    }
 
     const imageRows = await this.db
       .select({ assignmentId: assignmentImages.assignmentId, n: sql<number>`count(*)::int` })
@@ -609,9 +908,65 @@ export class AssignmentsService {
           .orderBy(desc(attempts.startedAt))
       : []
 
+    const myVocabSubs = studentId
+      ? await this.db
+          .select()
+          .from(assignmentVocabSubmissions)
+          .where(and(eq(assignmentVocabSubmissions.userId, studentId), inArray(assignmentVocabSubmissions.assignmentId, ids)))
+      : []
+    const myVocabSubByAsg = new Map(myVocabSubs.map((s) => [s.assignmentId, s]))
+
     return rows.map((a) => {
-      const exam = examById.get(a.examId)
-      const examPartEntries = partsByExam.get(a.examId) ?? []
+      const kind: AssignmentKind = a.assignmentKind === 'VOCAB_GAME' ? 'VOCAB_GAME' : 'EXAM'
+      if (kind === 'VOCAB_GAME') {
+        const cfg = a.vocabGameConfig
+        const sub = myVocabSubByAsg.get(a.id)
+        const myStatus: StudentAssignmentStatus = sub
+          ? 'COMPLETED'
+          : a.dueAt && a.dueAt.getTime() < Date.now()
+            ? 'OVERDUE'
+            : 'ASSIGNED'
+        return {
+          id: a.id,
+          kind,
+          title: a.title,
+          description: a.description,
+          examId: null,
+          examTitle: cfg ? `${cfg.vocabSetTitle} · Unit ${cfg.unitIndex}` : '',
+          examCode: '',
+          partCodes: [],
+          parts: [],
+          durationSeconds: 0,
+          dueAt: a.dueAt?.toISOString() ?? null,
+          status: a.status,
+          publishedAt: a.publishedAt?.toISOString() ?? null,
+          createdAt: a.createdAt.toISOString(),
+          studentCount: studentCount.get(a.id) ?? 0,
+          submittedCount: submittedCount.get(a.id) ?? 0,
+          hasAudio: false,
+          audioReady: true,
+          imageCount: 0,
+          classes: classesByAssignment.get(a.id) ?? [],
+          wholeExam: false,
+          fillBlank: false,
+          inBank: false,
+          vocabGame: cfg ?? null,
+          reward: a.rewardConfig ?? null,
+          myProgress: studentId
+            ? {
+                status: myStatus,
+                attemptId: null,
+                answeredCount: sub ? sub.totalItems : 0,
+                totalQuestions: sub ? sub.totalItems : (cfg?.wordCount ?? 0),
+                score: sub ? sub.score : null,
+                rewardGranted: sub ? sub.rewardGranted : false,
+              }
+            : undefined,
+        }
+      }
+
+      const exam = a.examId ? examById.get(a.examId) : undefined
+      const examPartEntries = a.examId ? (partsByExam.get(a.examId) ?? []) : []
       const allParts = examPartEntries.map((x) => x.dto)
       const allAudioParts = examPartEntries.map((x) => x.audio)
       const selected = allParts.filter((p) => a.partCodes.includes(p.code))
@@ -631,6 +986,7 @@ export class AssignmentsService {
       const myStatus = this.deriveStatus(mine?.status ?? null, a.dueAt)
       return {
         id: a.id,
+        kind,
         title: a.title,
         description: a.description,
         examId: a.examId,
@@ -652,6 +1008,8 @@ export class AssignmentsService {
         wholeExam: allParts.length > 0 && allParts.every((p) => p.code.startsWith('PART_') && a.partCodes.includes(p.code)),
         fillBlank: exam?.source === FILL_EXAM_SOURCE || selected.some((p) => p.code === FILL_PART_CODE),
         inBank: exam?.status === 'PUBLISHED',
+        vocabGame: null,
+        reward: null,
         myProgress: studentId
           ? {
               status: myStatus,
@@ -673,6 +1031,32 @@ export class AssignmentsService {
       .innerJoin(users, eq(users.id, assignmentStudents.userId))
       .where(eq(assignmentStudents.assignmentId, assignmentId))
       .orderBy(asc(users.fullName))
+
+    if (asg?.assignmentKind === 'VOCAB_GAME') {
+      const subRows = await this.db
+        .select()
+        .from(assignmentVocabSubmissions)
+        .where(eq(assignmentVocabSubmissions.assignmentId, assignmentId))
+      const subByUser = new Map(subRows.map((r) => [r.userId, r]))
+      const fallbackTotal = asg.vocabGameConfig?.wordCount ?? 0
+      return roster.map((s) => {
+        const sub = subByUser.get(s.id)
+        return {
+          studentId: s.id,
+          fullName: s.fullName,
+          studentCode: s.studentCode,
+          status: sub ? 'COMPLETED' : asg.dueAt && asg.dueAt.getTime() < Date.now() ? 'OVERDUE' : 'ASSIGNED',
+          attemptId: null,
+          answeredCount: sub ? sub.totalItems : 0,
+          totalQuestions: sub ? sub.totalItems : fallbackTotal,
+          correctCount: sub ? sub.score : null,
+          submittedAt: sub ? sub.completedAt.toISOString() : null,
+          totalScore: null,
+          focusLeaveCount: null,
+        }
+      })
+    }
+
     const attemptRows = await this.db.select().from(attempts).where(eq(attempts.assignmentId, assignmentId)).orderBy(desc(attempts.startedAt))
     const latest = new Map<string, (typeof attemptRows)[number]>()
     for (const t of attemptRows) if (!latest.has(t.userId)) latest.set(t.userId, t)

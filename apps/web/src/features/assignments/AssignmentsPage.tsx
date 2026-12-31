@@ -3,7 +3,9 @@ import { PageLoading } from '@/components/ui/LoadingScreen'
 import { Badge, Card, ProgressBar } from '@/components/ui/Primitives'
 import { QueryErrorRedirect } from '@/features/errors/ErrorPages'
 import { partName } from '@/features/exams/exams.queries'
-import type { AssignmentDto, StudentAssignmentStatus } from '@toeic/shared'
+import { VOCAB_GAME_LABELS } from '@/features/study/vocab-game-mix'
+import { getPetItemLabel, type AssignmentDto, type StudentAssignmentStatus } from '@toeic/shared'
+import { Gamepad2, Gift } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAssignments, useStartAssignment } from './assignments.queries'
@@ -49,6 +51,17 @@ export function AssignmentsPage() {
   }, [data, tab])
 
   async function begin(a: AssignmentDto) {
+    if (a.kind === 'VOCAB_GAME' && a.vocabGame) {
+      const q = new URLSearchParams({
+        source: 'catalog',
+        set: a.vocabGame.vocabSetId,
+        unit: String(a.vocabGame.unitIndex),
+        game: a.vocabGame.gameKind,
+        assignmentId: a.id,
+      })
+      navigate(`/study/games?${q.toString()}`)
+      return
+    }
     if (startingId !== null) return
     setStartingId(a.id)
     const progress = a.myProgress
@@ -102,35 +115,73 @@ export function AssignmentsPage() {
         <div className="space-y-4">
           {items.map((a) => {
             const st = a.myProgress?.status ?? 'ASSIGNED'
+            const isGame = a.kind === 'VOCAB_GAME' && Boolean(a.vocabGame)
             const total = a.myProgress?.totalQuestions ?? a.parts.reduce((s, p) => s + p.questionCount, 0)
             const answered = a.myProgress?.answeredCount ?? 0
             const pct = st === 'COMPLETED' ? 100 : total ? Math.round((answered / total) * 100) : 0
+            const reward = a.reward ?? null
             return (
               <Card key={a.id} className="p-6">
-                <Badge tone={tone(st)}>{label(st)}</Badge>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge tone={tone(st)}>{label(st)}</Badge>
+                  {isGame && a.vocabGame ? (
+                    <Badge tone="teal">
+                      <Gamepad2 className="mr-1 inline size-3" /> {VOCAB_GAME_LABELS[a.vocabGame.gameKind]}
+                    </Badge>
+                  ) : null}
+                </div>
                 <h2 className="mt-3 text-xl font-semibold">{a.title}</h2>
                 <p className="mt-1 text-sm text-ink-soft">
-                  {a.examTitle} • {a.parts.map((p) => partName(p.code).split(' — ')[0]).join(', ')} • {total} câu • {Math.round(a.durationSeconds / 60)} phút
+                  {isGame && a.vocabGame
+                    ? `${a.vocabGame.vocabSetTitle} · Unit ${a.vocabGame.unitIndex} • ${a.vocabGame.wordCount} từ${
+                        st === 'COMPLETED' && a.myProgress?.score !== null && a.myProgress?.score !== undefined
+                          ? ` • Điểm cao nhất: ${a.myProgress.score}/${total}`
+                          : ''
+                      }`
+                    : `${a.examTitle} • ${a.parts.map((p) => partName(p.code).split(' — ')[0]).join(', ')} • ${total} câu • ${Math.round(a.durationSeconds / 60)} phút`}
                 </p>
+                {reward && (reward.rewardPoints > 0 || (reward.foodId && reward.foodQty > 0)) ? (
+                  <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs font-semibold">
+                    <span className="inline-flex items-center gap-1 text-gold-deep">
+                      <Gift className="size-3.5" /> Thưởng:
+                    </span>
+                    {reward.rewardPoints > 0 ? (
+                      <span className="rounded-full border border-warn/35 bg-warn-soft px-2.5 py-0.5 text-warn">
+                        +{reward.rewardPoints} điểm
+                      </span>
+                    ) : null}
+                    {reward.foodId && reward.foodQty > 0 ? (
+                      <span className="rounded-full border border-gold/35 bg-paper-2 px-2.5 py-0.5 text-ink">
+                        +{reward.foodQty} {getPetItemLabel(reward.foodId)}
+                      </span>
+                    ) : null}
+                  </div>
+                ) : null}
                 {a.description ? <p className="mt-2 text-sm leading-6 text-ink-soft">{a.description}</p> : null}
                 <p className="mt-3 text-sm font-medium">{dueText(a.dueAt)}</p>
                 <ProgressBar className="mt-2" value={pct} />
                 <Button
                   className="mt-4"
-                  variant="navy"
+                  variant={isGame && st === 'COMPLETED' ? 'paper' : 'navy'}
                   loading={startingId === a.id}
-                  disabled={startingId !== null || start.isPending || st === 'OVERDUE'}
+                  disabled={!isGame && (startingId !== null || start.isPending || st === 'OVERDUE') || (isGame && st === 'OVERDUE')}
                   onClick={() => void begin(a)}
                 >
-                  {startingId === a.id
-                    ? 'Đang mở…'
-                    : st === 'COMPLETED'
-                      ? 'Xem kết quả'
-                      : st === 'IN_PROGRESS'
-                        ? 'Làm tiếp'
-                        : st === 'OVERDUE'
-                          ? 'Đã hết hạn'
-                          : 'Bắt đầu làm'}
+                  {isGame
+                    ? st === 'COMPLETED'
+                      ? 'Chơi lại'
+                      : st === 'OVERDUE'
+                        ? 'Đã hết hạn'
+                        : 'Chơi ngay'
+                    : startingId === a.id
+                      ? 'Đang mở…'
+                      : st === 'COMPLETED'
+                        ? 'Xem kết quả'
+                        : st === 'IN_PROGRESS'
+                          ? 'Làm tiếp'
+                          : st === 'OVERDUE'
+                            ? 'Đã hết hạn'
+                            : 'Bắt đầu làm'}
                 </Button>
               </Card>
             )

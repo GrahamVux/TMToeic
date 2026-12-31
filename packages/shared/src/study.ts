@@ -331,8 +331,24 @@ export const reviewCardSchema = z.object({
 export type ReviewCardInput = z.infer<typeof reviewCardSchema>
 
 export const VOCAB_GAME_DAILY_XP_CAP = 40
-export const VOCAB_GAME_KINDS = ['MATCH', 'QUIZ', 'SPELL'] as const
+export const VOCAB_GAME_KINDS = ['MATCH', 'QUIZ', 'SPELL', 'MIX'] as const
 export type VocabGameKind = (typeof VOCAB_GAME_KINDS)[number]
+
+const VIETNAMESE_CHAR_RE = /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i
+
+/** Split `"English example. (Câu tiếng Việt.)"` into separate lines, keeping English parentheticals intact. */
+export function splitBilingualExample(example: string): { english: string; vietnamese: string | null } {
+  const trimmed = example.trim()
+  if (!trimmed) return { english: '', vietnamese: null }
+  const match = trimmed.match(/^(.*?)\s*\(([^()]+)\)\s*$/)
+  if (!match) return { english: trimmed, vietnamese: null }
+  const english = (match[1] ?? '').trim()
+  const inside = (match[2] ?? '').trim()
+  if (!english || !VIETNAMESE_CHAR_RE.test(inside)) {
+    return { english: trimmed, vietnamese: null }
+  }
+  return { english, vietnamese: inside }
+}
 
 export const completeVocabGameSchema = z.object({
   gameKind: z.enum(VOCAB_GAME_KINDS),

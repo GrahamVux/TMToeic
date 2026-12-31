@@ -143,20 +143,28 @@ export function DashboardPage() {
             <div className="divide-y divide-gold/25">
               {due.map((a) => {
                 const inProgress = a.myProgress?.status === 'IN_PROGRESS'
+                const isGame = a.kind === 'VOCAB_GAME' && Boolean(a.vocabGame)
+                const href = isGame && a.vocabGame
+                  ? `/study/games?source=catalog&set=${encodeURIComponent(a.vocabGame.vocabSetId)}&unit=${a.vocabGame.unitIndex}&game=${a.vocabGame.gameKind}&assignmentId=${a.id}`
+                  : '/assignments'
                 return (
                   <div key={a.id} className="flex flex-col gap-3 py-3.5 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <p className="font-semibold text-ink">{a.title}</p>
-                        <Badge tone={inProgress ? 'warn' : 'gold'}>{inProgress ? 'Đang làm' : 'Chưa nộp'}</Badge>
+                        <Badge tone={inProgress ? 'warn' : isGame ? 'teal' : 'gold'}>
+                          {isGame ? 'Trò chơi từ vựng' : inProgress ? 'Đang làm' : 'Chưa nộp'}
+                        </Badge>
                       </div>
                       <p className="mt-1 text-sm text-ink-soft tabular-nums">
-                        {a.parts.map((p) => p.code.replace('PART_', 'Part ')).join(', ')}
+                        {isGame && a.vocabGame
+                          ? `${a.vocabGame.vocabSetTitle} · Unit ${a.vocabGame.unitIndex}`
+                          : a.parts.map((p) => p.code.replace('PART_', 'Part ')).join(', ')}
                         {a.dueAt ? ` • Hạn ${new Date(a.dueAt).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' })}` : ''}
                       </p>
                     </div>
-                    <Link to="/assignments" className={buttonClasses(inProgress ? 'gold' : 'navy', 'w-full shrink-0 sm:w-auto')}>
-                      {inProgress ? 'Làm tiếp' : 'Làm bài ngay'}
+                    <Link to={href} className={buttonClasses(inProgress ? 'gold' : 'navy', 'w-full shrink-0 sm:w-auto')}>
+                      {isGame ? 'Chơi ngay' : inProgress ? 'Làm tiếp' : 'Làm bài ngay'}
                     </Link>
                   </div>
                 )

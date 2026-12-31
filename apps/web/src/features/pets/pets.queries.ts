@@ -1,6 +1,8 @@
 import { api } from '@/lib/api'
 import type {
   AdminGrantPetItemInput,
+  AdminPetQuestDto,
+  AdminUpsertPetQuestInput,
   BuyPetShopInput,
   ClaimPetQuestInput,
   EquipPetInput,
@@ -118,7 +120,12 @@ export function useClaimPetQuest() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (body: ClaimPetQuestInput) => api<PetStateDto>('/pets/quests/claim', { method: 'POST', body }),
-    onSuccess: (data) => qc.setQueryData(petKey, data),
+    onSuccess: (data) => {
+      qc.setQueryData(petKey, data)
+      void qc.invalidateQueries({ queryKey: ['me', 'rewards'] })
+      void qc.invalidateQueries({ queryKey: ['me', 'dashboard'] })
+      void qc.invalidateQueries({ queryKey: ['me', 'honor'] })
+    },
   })
 }
 
@@ -140,5 +147,51 @@ export function useAdminGrantPetItem() {
   return useMutation({
     mutationFn: (body: AdminGrantPetItemInput) =>
       api<{ ok: boolean; userId: string; fullName: string }>('/admin/pets/grant', { method: 'POST', body }),
+  })
+}
+
+export const adminPetQuestsKey = ['admin', 'pets', 'quests'] as const
+
+export function useAdminPetQuests(enabled = true) {
+  return useQuery({
+    queryKey: adminPetQuestsKey,
+    queryFn: () => api<AdminPetQuestDto[]>('/admin/pets/quests'),
+    enabled,
+  })
+}
+
+export function useCreateAdminPetQuest() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (body: AdminUpsertPetQuestInput) =>
+      api<AdminPetQuestDto>('/admin/pets/quests', { method: 'POST', body }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: adminPetQuestsKey })
+      void qc.invalidateQueries({ queryKey: petKey })
+    },
+  })
+}
+
+export function useUpdateAdminPetQuest() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: AdminUpsertPetQuestInput }) =>
+      api<AdminPetQuestDto>(`/admin/pets/quests/${encodeURIComponent(id)}`, { method: 'PATCH', body }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: adminPetQuestsKey })
+      void qc.invalidateQueries({ queryKey: petKey })
+    },
+  })
+}
+
+export function useDeleteAdminPetQuest() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) =>
+      api<void>(`/admin/pets/quests/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: adminPetQuestsKey })
+      void qc.invalidateQueries({ queryKey: petKey })
+    },
   })
 }

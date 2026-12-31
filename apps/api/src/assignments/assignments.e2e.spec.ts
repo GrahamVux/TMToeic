@@ -3,7 +3,8 @@ import { CSRF_HEADER, CSRF_HEADER_VALUE, ERROR_CODES } from '@toeic/shared'
 import { eq } from 'drizzle-orm'
 import ExcelJS from 'exceljs'
 import { DB, type Db } from '../db/database.module'
-import { attempts } from '../db/schema'
+import { assignmentVocabSubmissions, attempts, vocabEntries, vocabSets, vocabUnits } from '../db/schema'
+import { and } from 'drizzle-orm'
 import { ADMIN, client, createTestApp, login, type TestClient } from '../test/test-app'
 
 const P5 = [{ partCode: 'PART_5', questionStart: 1, questionEnd: 3 }]
@@ -576,5 +577,140 @@ describe('Assignment audio and sheet images', () => {
     expect(saved.body.inBank).toBe(true)
     const bank = await admin.get('/exams')
     expect((bank.body as Array<{ id: string; status: string }>).find((exam) => exam.id === created.body.examId)).toMatchObject({ status: 'PUBLISHED' })
+  })
+
+  it('creates and completes a vocab game assignment with one-time rewards, guards, replay safety, and clears overdue in class report', async () => {
+    const db = app.get(DB)
+    const otherCreated = await admin.post('/users/students').send({ fullName: 'HV Không Giao Game' })
+    const otherLogin = await login(app, otherCreated.body.user.studentCode as string, otherCreated.body.temporaryPassword as string)
+    await otherLogin.c.post('/auth/change-password').send({ currentPassword: otherCreated.body.temporaryPassword, newPassword: 'StudentPass99' })
+    const other = otherLogin.c
+    const tag = `vg-${Date.now()}`
+    const [vset] = await db
+      .insert(vocabSets)
+      .values({ topic: 'Game Test', topicKey: `game-test-${tag}`, title: `Deck ${tag}`, titleKey: `deck-${tag}` })
+      .returning()
+    const [u4] = await db.insert(vocabUnits).values({ setId: vset.id, position: 1 }).returning()
+    const [u2] = await db.insert(vocabUnits).values({ setId: vset.id, position: 2 }).returning()
+
+    await db.insert(vocabEntries).values([
+      { setId: vset.id, unitId: u4.id, displayOrder: 0, word: `alpha${tag}`, wordKey: `alpha${tag}`, partOfSpeech: 'noun', meaning: 'nghĩa một', example: 'Test one. (Ví dụ một.)' },
+      { setId: vset.id, unitId: u4.id, displayOrder: 1, word: `beta${tag}`, wordKey: `beta${tag}`, partOfSpeech: 'verb', meaning: 'nghĩa hai', example: 'Test two. (Ví dụ hai.)' },
+      { setId: vset.id, unitId: u4.id, displayOrder: 2, word: `gamma${tag}`, wordKey: `gamma${tag}`, partOfSpeech: 'adj', meaning: 'nghĩa ba', example: '' },
+      { setId: vset.id, unitId: u4.id, displayOrder: 3, word: `delta${tag}`, wordKey: `delta${tag}`, partOfSpeech: 'adv', meaning: 'nghĩa bốn', example: '' },
+      { setId: vset.id, unitId: u2.id, displayOrder: 0, word: `eps${tag}`, wordKey: `eps${tag}`, partOfSpeech: 'noun', meaning: 'nghĩa năm', example: '' },
+      { setId: vset.id, unitId: u2.id, displayOrder: 1, word: `zeta${tag}`, wordKey: `zeta${tag}`, partOfSpeech: 'noun', meaning: 'nghĩa sáu', example: '' },
+    ])
+
+    // Unit 2 (2 words) rejects MIX/MATCH/QUIZ (400) but allows SPELL (201)
+    expect(
+      (await admin.post('/assignments/vocab-game').send({ title: 'Fail mix', vocabSetId: vset.id, unitIndex: 2, gameKind: 'MIX', studentIds: [studentId] })).status,
+    ).toBe(400)
+    expect(
+      (await admin.post('/assignments/vocab-game').send({ title: 'Ok spell', vocabSetId: vset.id, unitIndex: 2, gameKind: 'SPELL', studentIds: [studentId] })).status,
+    ).toBe(201)
+
+    // Create MIX assignment with points + pet food reward
+    const futureDue = new Date(Date.now() + 86_400_000).toISOString()
+    const created = await admin.post('/assignments/vocab-game').send({
+      title: 'Bài tập Trộn 3 game',
+      vocabSetId: vset.id,
+      unitIndex: 1,
+      gameKind: 'MIX',
+      dueAt: futureDue,
+      studentIds: [studentId],
+      rewardPoints: 25,
+      foodId: 'food-rare',
+      foodQty: 2,
+    })
+    expect(created.status).toBe(201)
+    expect(created.body.kind).toBe('VOCAB_GAME')
+    expect(created.body.examId).toBeNull()
+    expect(created.body.reward).toEqual({ rewardPoints: 25, foodId: 'food-rare', foodQty: 2 })
+    const asgId = created.body.id as string
+
+    // Cannot start via exam attempt endpoint
+    expect((await student.post(`/assignments/${asgId}/start`).send({})).status).toBe(400)
+    // Unassigned student cannot complete
+    expect((await other.post(`/assignments/${asgId}/vocab-game/complete`).send({ score: 3, totalItems: 4 })).status).toBe(403)
+
+    const beforePet = await student.get('/pets/me')
+    const beforePts = Number(beforePet.body.rewardPoints ?? 0)
+    const beforeFood = Number(beforePet.body.inventory['food-rare'] ?? 0)
+
+    // Assigned student completes once -> receives rewards
+    const first = await student.post(`/assignments/${asgId}/vocab-game/complete`).send({ score: 2, totalItems: 4 })
+    expect(first.status).toBe(200)
+    expect(first.body).toMatchObject({ firstCompletion: true, rewardPointsAwarded: 25, rewardFoodId: 'food-rare', rewardFoodQty: 2 })
+
+    const afterPet = await student.get('/pets/me')
+    expect(Number(afterPet.body.rewardPoints)).toBe(beforePts + 25)
+    expect(Number(afterPet.body.inventory['food-rare'])).toBe(beforeFood + 2)
+
+    const [sub1] = await db
+      .select()
+      .from(assignmentVocabSubmissions)
+      .where(and(eq(assignmentVocabSubmissions.assignmentId, asgId), eq(assignmentVocabSubmissions.userId, studentId)))
+    expect(sub1).toBeTruthy()
+    const origCompletedAt = sub1.completedAt.toISOString()
+
+    // Replay updates best score without re-granting rewards or shifting completedAt
+    const replay = await student.post(`/assignments/${asgId}/vocab-game/complete`).send({ score: 4, totalItems: 4 })
+    expect(replay.status).toBe(200)
+    expect(replay.body).toMatchObject({ firstCompletion: false, rewardPointsAwarded: 0, rewardFoodQty: 0 })
+
+    const [sub2] = await db
+      .select()
+      .from(assignmentVocabSubmissions)
+      .where(and(eq(assignmentVocabSubmissions.assignmentId, asgId), eq(assignmentVocabSubmissions.userId, studentId)))
+    expect(sub2.score).toBe(4)
+    expect(sub2.completedAt.toISOString()).toBe(origCompletedAt)
+
+    const afterReplayPet = await student.get('/pets/me')
+    expect(Number(afterReplayPet.body.rewardPoints)).toBe(beforePts + 25)
+    expect(Number(afterReplayPet.body.inventory['food-rare'])).toBe(beforeFood + 2)
+
+    // Student list reflects COMPLETED
+    const listRes = await student.get('/assignments')
+    const mine = (listRes.body as Array<{ id: string; myProgress?: { status: string; score?: number } }>).find((a) => a.id === asgId)
+    expect(mine?.myProgress?.status).toBe('COMPLETED')
+    expect(mine?.myProgress?.score).toBe(4)
+
+    // Move dueAt into the past: completed student must NOT be marked overdue in class report
+    await admin.agent
+      .patch(`/api/v1/assignments/${asgId}`)
+      .set(CSRF_HEADER, CSRF_HEADER_VALUE)
+      .send({ dueAt: new Date(Date.now() - 60_000).toISOString() })
+    const report = await admin.get('/reports/class')
+    expect(report.status).toBe(200)
+    const row = (report.body.inactive as Array<{ id: string; overdueCount: number }>).find((s) => s.id === studentId)
+    const beforeOverdue = row?.overdueCount ?? 0
+
+    // Uncompleted student cannot submit past dueAt -> 403
+    const overdueAsg = await admin.post('/assignments/vocab-game').send({
+      title: 'Bài game quá hạn',
+      vocabSetId: vset.id,
+      unitIndex: 1,
+      gameKind: 'QUIZ',
+      dueAt: new Date(Date.now() - 60_000).toISOString(),
+      studentIds: [studentId],
+    })
+    expect(overdueAsg.status).toBe(201)
+    expect((await student.post(`/assignments/${overdueAsg.body.id}/vocab-game/complete`).send({ score: 1, totalItems: 4 })).status).toBe(403)
+    const reportAfter = await admin.get('/reports/class')
+    const rowAfter = (reportAfter.body.inactive as Array<{ id: string; overdueCount: number }>).find((s) => s.id === studentId)
+    // Only the newly created uncompleted overdueAsg adds 1 overdue count (not the completed asgId).
+    expect(rowAfter?.overdueCount).toBe(beforeOverdue + 1)
+
+    // Closed assignment rejects completion -> 403
+    const closedAsg = await admin.post('/assignments/vocab-game').send({
+      title: 'Bài game đã đóng',
+      vocabSetId: vset.id,
+      unitIndex: 1,
+      gameKind: 'MATCH',
+      studentIds: [studentId],
+    })
+    expect((await admin.post(`/assignments/${closedAsg.body.id}/close`).send({})).status).toBe(200)
+    expect((await student.post(`/assignments/${closedAsg.body.id}/vocab-game/complete`).send({ score: 4, totalItems: 4 })).status).toBe(403)
   })
 })

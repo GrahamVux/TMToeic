@@ -5,7 +5,7 @@ import type { AssignmentDto } from '@toeic/shared'
 export const ASSIGNMENT_PAGE_SIZE = 16
 
 export type AssignmentStatusTab = 'ALL' | 'PUBLISHED' | 'ATTENTION' | 'COMPLETE' | 'CLOSED'
-export type AssignmentTypeFilter = 'ALL' | 'WHOLE' | 'PART' | 'FILL'
+export type AssignmentTypeFilter = 'ALL' | 'WHOLE' | 'PART' | 'FILL' | 'VOCAB_GAME'
 export type AssignmentSkillScopeFilter = 'ALL' | 'LISTENING' | 'READING'
 export type AssignmentDueFilter = 'ALL' | 'TODAY' | 'NEXT_7' | 'OVERDUE'
 export type AssignmentSortOption = 'newest' | 'dueAsc' | 'progressAsc'
@@ -84,6 +84,7 @@ export function formatAssignmentClassLabel(a: AssignmentDto): string {
 }
 
 export function formatAssignmentScopeText(a: AssignmentDto): string {
+  if (a.kind === 'VOCAB_GAME' && a.vocabGame) return `Game ${a.vocabGame.gameKind}`
   if (a.wholeExam) return 'Cả bộ đề'
   if (a.fillBlank) return 'Điền từ'
   return a.parts.map((p) => partName(p.code).split(' — ')[0]).join(', ')
@@ -144,9 +145,10 @@ export function filterAndSortAssignments(
       if (!hasClass) return false
     }
 
-    if (filters.type === 'WHOLE' && !a.wholeExam) return false
-    if (filters.type === 'FILL' && !a.fillBlank) return false
-    if (filters.type === 'PART' && (a.wholeExam || a.fillBlank)) return false
+    if (filters.type === 'WHOLE' && (a.kind === 'VOCAB_GAME' || !a.wholeExam)) return false
+    if (filters.type === 'FILL' && (a.kind === 'VOCAB_GAME' || !a.fillBlank)) return false
+    if (filters.type === 'VOCAB_GAME' && a.kind !== 'VOCAB_GAME') return false
+    if (filters.type === 'PART' && (a.kind === 'VOCAB_GAME' || a.wholeExam || a.fillBlank)) return false
 
     if (filters.skill === 'LISTENING' && !hasListeningPart(a)) return false
     if (filters.skill === 'READING' && !hasReadingPart(a)) return false

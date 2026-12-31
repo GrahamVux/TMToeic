@@ -20,6 +20,8 @@ import {
   getPetSpeciesDef,
   xpForNextLevel,
   type AdminGrantPetItemInput,
+  type AdminPetQuestDto,
+  type AdminUpsertPetQuestInput,
   type BuyPetShopInput,
   type ClaimPetQuestInput,
   type EquipPetInput,
@@ -32,7 +34,10 @@ import {
   type IncubatorSlotDto,
   type PetEggId,
   type PetInventoryItemId,
+  type PetQuestCycle,
   type PetQuestDto,
+  type PetQuestMetric,
+  type PetQuestReward,
   type PetRarity,
   type PetSkinId,
   type PetSpeciesId,
@@ -42,6 +47,7 @@ import {
   type StartIncubateInput,
   type UserPetDto,
 } from '@toeic/shared'
+import { randomUUID } from 'node:crypto'
 import { and, asc, eq, gte, sql } from 'drizzle-orm'
 import { AuditService } from '../audit/audit.service'
 import { AppException } from '../common/app-exception'
@@ -49,6 +55,7 @@ import { DB, type Db } from '../db/database.module'
 import {
   classMembers,
   classTeachers,
+  petQuestDefinitions,
   rewardPointLedger,
   userPetIncubators,
   userPetInventory,
@@ -115,7 +122,7 @@ export class PetsService {
     const today = localDay(now)
     const weekKey = weekStartDay(now)
 
-    const [userRows, invRows, petRows, incRows, skinRows, claimRows, shopRows, questMetrics] = await Promise.all([
+    const [userRows, invRows, petRows, incRows, skinRows, claimRows, shopRows, questDefs] = await Promise.all([
       this.db.select({ rewardPoints: users.rewardPoints }).from(users).where(eq(users.id, userId)).limit(1),
       this.db.select().from(userPetInventory).where(eq(userPetInventory.userId, userId)),
       this.db.select().from(userPets).where(eq(userPets.userId, userId)).orderBy(asc(userPets.hatchedAt)),
@@ -129,7 +136,7 @@ export class PetsService {
         .select()
         .from(userPetShopPurchases)
         .where(and(eq(userPetShopPurchases.userId, userId), eq(userPetShopPurchases.weekKey, weekKey))),
-      this.computeQuestMetrics(userId, today, weekKey),
+      this.loadActiveQuestDefinitions(now),
     ])
 
     const rewardPoints = Number(userRows[0]?.rewardPoints ?? 0)
@@ -189,13 +196,30 @@ export class PetsService {
     )
 
     const claimedSet = new Set(claimRows.map((c) => `${c.questId}:${c.cycleKey}`))
-    const quests: PetQuestDto[] = PET_QUESTS.map((q) => {
-      const cycleKey = q.cycle === 'DAILY' ? today : weekKey
-      const progress = questMetrics[q.id] ?? 0
+    const metricsCache = new Map<string, Record<PetQuestMetric, number>>()
+    const getWindowMetrics = async (q: QuestDefRow) => {
+      const { startIso, endIso } = this.questWindowFor(q, today, weekKey)
+      const cacheKey = `${startIso ?? ''}|${endIso ?? ''}`
+      let cached = metricsCache.get(cacheKey)
+      if (!cached) {
+        cached = await this.computeMetricsForWindow(userId, startIso, endIso)
+        metricsCache.set(cacheKey, cached)
+      }
+      return cached
+    }
+
+    const quests: PetQuestDto[] = []
+    for (const q of questDefs) {
+      const cycleKey = this.cycleKeyFor(q.cycle, today, weekKey)
+      const metrics = q.metric === 'CHECK_IN' ? null : await getWindowMetrics(q)
+      const progress = q.metric === 'CHECK_IN' ? q.target : (metrics?.[q.metric] ?? 0)
       const claimed = claimedSet.has(`${q.id}:${cycleKey}`)
-      return {
+      quests.push({
         id: q.id,
         cycle: q.cycle,
+        metric: q.metric,
+        isBuiltin: q.isBuiltin,
+        enabled: q.enabled,
         title: q.title,
         description: q.description,
         progress: Math.min(progress, q.target),
@@ -204,8 +228,12 @@ export class PetsService {
         claimed,
         claimable: !claimed && progress >= q.target,
         rewards: q.rewards,
-      }
-    })
+        rewardPetXp: q.rewardPetXp,
+        rewardPoints: q.rewardPoints,
+        startsAt: q.startsAt ? q.startsAt.toISOString() : null,
+        endsAt: q.endsAt ? q.endsAt.toISOString() : null,
+      })
+    }
 
     const boughtMap = new Map(shopRows.map((r) => [r.itemId, r.quantity]))
     const shop = PET_SHOP_ITEMS.map((item) => {
@@ -512,15 +540,28 @@ export class PetsService {
   }
 
   async claimQuest(userId: string, input: ClaimPetQuestInput): Promise<PetStateDto> {
-    const quest = PET_QUESTS.find((q) => q.id === input.questId)
-    if (!quest) throw new AppException('NOT_FOUND', 'Nhiệm vụ không tồn tại.', 404)
-
     const now = new Date()
+    const quest = await this.findQuestDefinition(input.questId)
+    if (!quest || !quest.enabled) throw new AppException('NOT_FOUND', 'Nhiệm vụ không tồn tại hoặc đã tạm tắt.', 404)
+    if (quest.cycle === 'EVENT') {
+      if (quest.startsAt && quest.startsAt.getTime() > now.getTime()) {
+        throw new AppException('VALIDATION_FAILED', 'Nhiệm vụ sự kiện chưa bắt đầu.', 400)
+      }
+      if (quest.endsAt && quest.endsAt.getTime() < now.getTime()) {
+        throw new AppException('VALIDATION_FAILED', 'Nhiệm vụ sự kiện đã kết thúc.', 400)
+      }
+    }
+
     const today = localDay(now)
     const weekKey = weekStartDay(now)
-    const cycleKey = quest.cycle === 'DAILY' ? today : weekKey
-    const metrics = await this.computeQuestMetrics(userId, today, weekKey)
-    const progress = metrics[quest.id] ?? 0
+    const cycleKey = this.cycleKeyFor(quest.cycle, today, weekKey)
+
+    let progress = quest.target
+    if (quest.metric !== 'CHECK_IN') {
+      const { startIso, endIso } = this.questWindowFor(quest, today, weekKey)
+      const metrics = await this.computeMetricsForWindow(userId, startIso, endIso)
+      progress = metrics[quest.metric] ?? 0
+    }
     if (progress < quest.target) {
       throw new AppException('VALIDATION_FAILED', `Chưa hoàn thành nhiệm vụ (${progress}/${quest.target}).`, 400)
     }
@@ -538,9 +579,162 @@ export class PetsService {
       for (const r of quest.rewards) {
         await this.grantInventoryTx(tx, userId, r.itemId, r.quantity, now)
       }
+
+      if (quest.rewardPetXp > 0) {
+        const ownedPets = await tx
+          .select()
+          .from(userPets)
+          .where(eq(userPets.userId, userId))
+          .orderBy(asc(userPets.hatchedAt))
+        const targetPet = ownedPets.find((p) => p.isActive) ?? ownedPets[0] ?? null
+        if (targetPet && targetPet.level < PET_MAX_LEVEL) {
+          const next = applyPetXp(targetPet.level, targetPet.xp, quest.rewardPetXp)
+          await tx
+            .update(userPets)
+            .set({ level: next.level, xp: next.xp, updatedAt: now })
+            .where(eq(userPets.id, targetPet.id))
+        } else {
+          // No pet yet or active pet already Lv.50: convert into food-common (+25 EXP each).
+          const qty = Math.max(1, Math.ceil(quest.rewardPetXp / 25))
+          await this.grantInventoryTx(tx, userId, 'food-common', qty, now)
+        }
+      }
+
+      if (quest.rewardPoints > 0) {
+        await tx
+          .update(users)
+          .set({ rewardPoints: sql`${users.rewardPoints} + ${quest.rewardPoints}`, updatedAt: now })
+          .where(eq(users.id, userId))
+        await tx.insert(rewardPointLedger).values({
+          userId,
+          delta: quest.rewardPoints,
+          reason: `Hoàn thành nhiệm vụ "${quest.title}"`,
+          source: 'PET_QUEST',
+          createdAt: now,
+        })
+      }
     })
 
     return this.getState(userId, now)
+  }
+
+  async adminListQuests(): Promise<AdminPetQuestDto[]> {
+    const rows = await this.db
+      .select()
+      .from(petQuestDefinitions)
+      .orderBy(asc(petQuestDefinitions.sortOrder), asc(petQuestDefinitions.createdAt))
+    if (rows.length === 0) {
+      const now = new Date()
+      return PET_QUESTS.map((q) => ({
+        id: q.id,
+        isBuiltin: true,
+        enabled: true,
+        cycle: q.cycle,
+        metric: q.metric,
+        title: q.title,
+        description: q.description,
+        target: q.target,
+        unitLabel: q.unitLabel,
+        rewards: [...q.rewards],
+        rewardPetXp: q.rewardPetXp,
+        rewardPoints: q.rewardPoints,
+        startsAt: null,
+        endsAt: null,
+        sortOrder: q.sortOrder,
+        createdAt: now.toISOString(),
+        updatedAt: now.toISOString(),
+      }))
+    }
+    return rows.map((r) => this.toAdminQuestDto(r))
+  }
+
+  async adminCreateQuest(actorId: string, input: AdminUpsertPetQuestInput, ip?: string): Promise<AdminPetQuestDto> {
+    const id = `custom-${randomUUID().slice(0, 8)}`
+    const now = new Date()
+    const [row] = await this.db
+      .insert(petQuestDefinitions)
+      .values({
+        id,
+        isBuiltin: false,
+        enabled: input.enabled,
+        cycle: input.cycle,
+        metric: input.metric,
+        title: input.title,
+        description: input.description,
+        target: input.metric === 'CHECK_IN' ? 1 : input.target,
+        unitLabel: input.unitLabel,
+        rewards: input.rewards,
+        rewardPetXp: input.rewardPetXp,
+        rewardPoints: input.rewardPoints,
+        startsAt: input.startsAt ? new Date(input.startsAt) : null,
+        endsAt: input.endsAt ? new Date(input.endsAt) : null,
+        sortOrder: input.sortOrder,
+        createdBy: actorId,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .returning()
+    await this.audit.log({
+      action: 'PET_QUEST_CREATED',
+      actorId,
+      entityType: 'pet_quest',
+      entityId: id,
+      metadata: { title: input.title, cycle: input.cycle, metric: input.metric, rewardPetXp: input.rewardPetXp, rewardPoints: input.rewardPoints },
+      ip,
+    })
+    return this.toAdminQuestDto(row)
+  }
+
+  async adminUpdateQuest(actorId: string, id: string, input: AdminUpsertPetQuestInput, ip?: string): Promise<AdminPetQuestDto> {
+    const [existing] = await this.db.select().from(petQuestDefinitions).where(eq(petQuestDefinitions.id, id)).limit(1)
+    if (!existing) throw AppException.notFound('Không tìm thấy nhiệm vụ Pet.')
+    const now = new Date()
+    const [row] = await this.db
+      .update(petQuestDefinitions)
+      .set({
+        enabled: input.enabled,
+        cycle: input.cycle,
+        metric: input.metric,
+        title: input.title,
+        description: input.description,
+        target: input.metric === 'CHECK_IN' ? 1 : input.target,
+        unitLabel: input.unitLabel,
+        rewards: input.rewards,
+        rewardPetXp: input.rewardPetXp,
+        rewardPoints: input.rewardPoints,
+        startsAt: input.startsAt ? new Date(input.startsAt) : null,
+        endsAt: input.endsAt ? new Date(input.endsAt) : null,
+        sortOrder: input.sortOrder,
+        updatedAt: now,
+      })
+      .where(eq(petQuestDefinitions.id, id))
+      .returning()
+    await this.audit.log({
+      action: 'PET_QUEST_UPDATED',
+      actorId,
+      entityType: 'pet_quest',
+      entityId: id,
+      metadata: { title: input.title, enabled: input.enabled, cycle: input.cycle, metric: input.metric },
+      ip,
+    })
+    return this.toAdminQuestDto(row)
+  }
+
+  async adminDeleteQuest(actorId: string, id: string, ip?: string): Promise<void> {
+    const [existing] = await this.db.select().from(petQuestDefinitions).where(eq(petQuestDefinitions.id, id)).limit(1)
+    if (!existing) throw AppException.notFound('Không tìm thấy nhiệm vụ Pet.')
+    if (existing.isBuiltin) {
+      throw AppException.badRequest('Không thể xóa nhiệm vụ mặc định. Hãy tắt (vô hiệu hóa) nếu muốn ẩn khỏi học viên.')
+    }
+    await this.db.delete(petQuestDefinitions).where(eq(petQuestDefinitions.id, id))
+    await this.audit.log({
+      action: 'PET_QUEST_DELETED',
+      actorId,
+      entityType: 'pet_quest',
+      entityId: id,
+      metadata: { title: existing.title },
+      ip,
+    })
   }
 
   async buyShopItem(userId: string, input: BuyPetShopInput): Promise<PetStateDto> {
@@ -791,23 +985,138 @@ export class PetsService {
     )
   }
 
-  private async computeQuestMetrics(userId: string, today: string, weekKey: string): Promise<Record<string, number>> {
-    const dayStartIso = startOfLocalDay(today).toISOString()
-    const weekStartIso = startOfLocalDay(weekKey).toISOString()
+  private toAdminQuestDto(r: typeof petQuestDefinitions.$inferSelect): AdminPetQuestDto {
+    return {
+      id: r.id,
+      isBuiltin: r.isBuiltin,
+      enabled: r.enabled,
+      cycle: r.cycle as PetQuestCycle,
+      metric: r.metric as PetQuestMetric,
+      title: r.title,
+      description: r.description,
+      target: r.target,
+      unitLabel: r.unitLabel,
+      rewards: (r.rewards ?? []) as PetQuestReward[],
+      rewardPetXp: r.rewardPetXp,
+      rewardPoints: r.rewardPoints,
+      startsAt: r.startsAt ? r.startsAt.toISOString() : null,
+      endsAt: r.endsAt ? r.endsAt.toISOString() : null,
+      sortOrder: r.sortOrder,
+      createdAt: r.createdAt.toISOString(),
+      updatedAt: r.updatedAt.toISOString(),
+    }
+  }
 
-    const [dailyCards, dailyGames, dailyAttempts, weeklyAssignments, weeklyCorrect, weeklyDays] = await Promise.all([
+  private cycleKeyFor(cycle: PetQuestCycle, today: string, weekKey: string): string {
+    if (cycle === 'DAILY') return today
+    if (cycle === 'WEEKLY') return weekKey
+    return 'event'
+  }
+
+  private questWindowFor(q: QuestDefRow, today: string, weekKey: string): { startIso: string | null; endIso: string | null } {
+    if (q.cycle === 'DAILY') return { startIso: startOfLocalDay(today).toISOString(), endIso: null }
+    if (q.cycle === 'WEEKLY') return { startIso: startOfLocalDay(weekKey).toISOString(), endIso: null }
+    return {
+      startIso: q.startsAt ? q.startsAt.toISOString() : null,
+      endIso: q.endsAt ? q.endsAt.toISOString() : null,
+    }
+  }
+
+  private mapQuestRow(r: typeof petQuestDefinitions.$inferSelect): QuestDefRow {
+    return {
+      id: r.id,
+      isBuiltin: r.isBuiltin,
+      enabled: r.enabled,
+      cycle: r.cycle as PetQuestCycle,
+      metric: r.metric as PetQuestMetric,
+      title: r.title,
+      description: r.description,
+      target: r.target,
+      unitLabel: r.unitLabel,
+      rewards: (r.rewards ?? []) as PetQuestReward[],
+      rewardPetXp: r.rewardPetXp,
+      rewardPoints: r.rewardPoints,
+      startsAt: r.startsAt,
+      endsAt: r.endsAt,
+      sortOrder: r.sortOrder,
+    }
+  }
+
+  private fallbackBuiltinQuests(): QuestDefRow[] {
+    return PET_QUESTS.map((q) => ({
+      id: q.id,
+      isBuiltin: true,
+      enabled: true,
+      cycle: q.cycle,
+      metric: q.metric,
+      title: q.title,
+      description: q.description,
+      target: q.target,
+      unitLabel: q.unitLabel,
+      rewards: [...q.rewards],
+      rewardPetXp: q.rewardPetXp,
+      rewardPoints: q.rewardPoints,
+      startsAt: null,
+      endsAt: null,
+      sortOrder: q.sortOrder,
+    }))
+  }
+
+  private async loadActiveQuestDefinitions(now: Date): Promise<QuestDefRow[]> {
+    const rows = await this.db
+      .select()
+      .from(petQuestDefinitions)
+      .orderBy(asc(petQuestDefinitions.sortOrder), asc(petQuestDefinitions.createdAt))
+    const all = rows.length > 0 ? rows.map((r) => this.mapQuestRow(r)) : this.fallbackBuiltinQuests()
+    return all.filter((q) => {
+      if (!q.enabled) return false
+      if (q.cycle === 'EVENT') {
+        if (q.startsAt && q.startsAt.getTime() > now.getTime()) return false
+        if (q.endsAt && q.endsAt.getTime() < now.getTime()) return false
+      }
+      return true
+    })
+  }
+
+  private async findQuestDefinition(id: string): Promise<QuestDefRow | null> {
+    const [row] = await this.db.select().from(petQuestDefinitions).where(eq(petQuestDefinitions.id, id)).limit(1)
+    if (row) return this.mapQuestRow(row)
+    const fallback = this.fallbackBuiltinQuests().find((q) => q.id === id)
+    return fallback ?? null
+  }
+
+  private async computeMetricsForWindow(
+    userId: string,
+    startIso: string | null,
+    endIso: string | null,
+  ): Promise<Record<PetQuestMetric, number>> {
+    const cardsCond = sql`
+      ${startIso ? sql`and updated_at >= ${startIso}::timestamptz` : sql``}
+      ${endIso ? sql`and updated_at <= ${endIso}::timestamptz` : sql``}
+    `
+    const gamesCond = sql`
+      ${startIso ? sql`and played_at >= ${startIso}::timestamptz` : sql``}
+      ${endIso ? sql`and played_at <= ${endIso}::timestamptz` : sql``}
+    `
+    const attemptsCond = sql`
+      ${startIso ? sql`and submitted_at >= ${startIso}::timestamptz` : sql``}
+      ${endIso ? sql`and submitted_at <= ${endIso}::timestamptz` : sql``}
+    `
+    const vocabSubCond = sql`
+      ${startIso ? sql`and completed_at >= ${startIso}::timestamptz` : sql``}
+      ${endIso ? sql`and completed_at <= ${endIso}::timestamptz` : sql``}
+    `
+
+    const [cardsRes, gamesRes, attemptsRes, assignmentsRes, vocabAssignRes, correctRes, daysRes] = await Promise.all([
       this.db.execute(sql`
         select count(*)::int as n
         from card_reviews
-        where user_id = ${userId}
-          and updated_at >= ${dayStartIso}::timestamptz
+        where user_id = ${userId} ${cardsCond}
       `) as unknown as Promise<Rows<{ n: number }>>,
       this.db.execute(sql`
         select count(*)::int as n
         from vocab_game_logs
-        where user_id = ${userId}
-          and score > 0
-          and played_at >= ${dayStartIso}::timestamptz
+        where user_id = ${userId} and score > 0 ${gamesCond}
       `) as unknown as Promise<Rows<{ n: number }>>,
       this.db.execute(sql`
         select count(*)::int as n
@@ -815,7 +1124,7 @@ export class PetsService {
         where user_id = ${userId}
           and status in ('SUBMITTED', 'EXPIRED')
           and (coalesce(correct_count, 0) + coalesce(incorrect_count, 0)) > 0
-          and submitted_at >= ${dayStartIso}::timestamptz
+          ${attemptsCond}
       `) as unknown as Promise<Rows<{ n: number }>>,
       this.db.execute(sql`
         select count(distinct assignment_id)::int as n
@@ -824,7 +1133,12 @@ export class PetsService {
           and assignment_id is not null
           and status in ('SUBMITTED', 'EXPIRED')
           and (coalesce(correct_count, 0) + coalesce(incorrect_count, 0)) > 0
-          and submitted_at >= ${weekStartIso}::timestamptz
+          ${attemptsCond}
+      `) as unknown as Promise<Rows<{ n: number }>>,
+      this.db.execute(sql`
+        select count(distinct assignment_id)::int as n
+        from assignment_vocab_submissions
+        where user_id = ${userId} ${vocabSubCond}
       `) as unknown as Promise<Rows<{ n: number }>>,
       this.db.execute(sql`
         select coalesce(sum(correct_count), 0)::int as n
@@ -832,34 +1146,60 @@ export class PetsService {
         where user_id = ${userId}
           and status in ('SUBMITTED', 'EXPIRED')
           and (coalesce(correct_count, 0) + coalesce(incorrect_count, 0)) > 0
-          and submitted_at >= ${weekStartIso}::timestamptz
+          ${attemptsCond}
       `) as unknown as Promise<Rows<{ n: number }>>,
       this.db.execute(sql`
         select count(distinct day)::int as n from (
           select to_char(updated_at at time zone ${TZ_SQL}, 'YYYY-MM-DD') as day
           from card_reviews
-          where user_id = ${userId} and updated_at >= ${weekStartIso}::timestamptz
+          where user_id = ${userId} ${cardsCond}
           union
           select played_day as day
           from vocab_game_logs
-          where user_id = ${userId} and score > 0 and played_at >= ${weekStartIso}::timestamptz
+          where user_id = ${userId} and score > 0 ${gamesCond}
           union
           select to_char(submitted_at at time zone ${TZ_SQL}, 'YYYY-MM-DD') as day
           from attempts
           where user_id = ${userId}
             and status in ('SUBMITTED', 'EXPIRED')
             and (coalesce(correct_count, 0) + coalesce(incorrect_count, 0)) > 0
-            and submitted_at >= ${weekStartIso}::timestamptz
+            ${attemptsCond}
+          union
+          select to_char(completed_at at time zone ${TZ_SQL}, 'YYYY-MM-DD') as day
+          from assignment_vocab_submissions
+          where user_id = ${userId} ${vocabSubCond}
         ) active
       `) as unknown as Promise<Rows<{ n: number }>>,
     ])
 
+    const gamesCount = Number(gamesRes.rows[0]?.n ?? 0)
+    const attemptsCount = Number(attemptsRes.rows[0]?.n ?? 0)
     return {
-      'daily-cards': Number(dailyCards.rows[0]?.n ?? 0),
-      'daily-study': Number(dailyGames.rows[0]?.n ?? 0) + Number(dailyAttempts.rows[0]?.n ?? 0),
-      'weekly-assignment': Number(weeklyAssignments.rows[0]?.n ?? 0),
-      'weekly-practice': Number(weeklyCorrect.rows[0]?.n ?? 0),
-      'weekly-streak': Number(weeklyDays.rows[0]?.n ?? 0),
+      FLASHCARDS: Number(cardsRes.rows[0]?.n ?? 0),
+      VOCAB_GAMES: gamesCount,
+      STUDY_SESSIONS: gamesCount + attemptsCount,
+      ASSIGNMENTS: Number(assignmentsRes.rows[0]?.n ?? 0) + Number(vocabAssignRes.rows[0]?.n ?? 0),
+      CORRECT_ANSWERS: Number(correctRes.rows[0]?.n ?? 0),
+      STUDY_DAYS: Number(daysRes.rows[0]?.n ?? 0),
+      CHECK_IN: 1,
     }
   }
+}
+
+type QuestDefRow = {
+  id: string
+  isBuiltin: boolean
+  enabled: boolean
+  cycle: PetQuestCycle
+  metric: PetQuestMetric
+  title: string
+  description: string
+  target: number
+  unitLabel: string
+  rewards: PetQuestReward[]
+  rewardPetXp: number
+  rewardPoints: number
+  startsAt: Date | null
+  endsAt: Date | null
+  sortOrder: number
 }

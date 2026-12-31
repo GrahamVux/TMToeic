@@ -1,5 +1,11 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, Req, Res } from '@nestjs/common'
-import { createAssignmentSchema, createFillAssignmentSchema, updateAssignmentSchema } from '@toeic/shared'
+import {
+  completeVocabGameAssignmentSchema,
+  createAssignmentSchema,
+  createFillAssignmentSchema,
+  createVocabGameAssignmentSchema,
+  updateAssignmentSchema,
+} from '@toeic/shared'
 import type { Request, Response } from 'express'
 import { assertTeacherGrant } from '../auth/permissions'
 import { clientIp, CurrentUser, Roles, type AuthUser } from '../common/decorators'
@@ -34,6 +40,24 @@ export class AssignmentsController {
   createFill(@CurrentUser() user: AuthUser, @Body() body: unknown, @Req() req: Request) {
     assertTeacherGrant(user, 'manageAssignments')
     return this.assignments.createFill(actorOf(user, req), parse(createFillAssignmentSchema, body))
+  }
+
+  @Roles('TEACHER', 'ADMIN')
+  @Post('vocab-game')
+  createVocabGame(@CurrentUser() user: AuthUser, @Body() body: unknown, @Req() req: Request) {
+    assertTeacherGrant(user, 'manageAssignments')
+    return this.assignments.createVocabGame(actorOf(user, req), parse(createVocabGameAssignmentSchema, body))
+  }
+
+  @Roles('STUDENT')
+  @Post(':id/vocab-game/complete')
+  @HttpCode(200)
+  completeVocabGame(
+    @CurrentUser() user: AuthUser,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() body: unknown,
+  ) {
+    return this.assignments.completeVocabGame(user.id, id, parse(completeVocabGameAssignmentSchema, body))
   }
 
   @Get(':id')

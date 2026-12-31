@@ -179,6 +179,9 @@ export class AttemptsService {
 
     if (asg.status === 'CLOSED') throw AppException.forbidden('Bài tập đã đóng')
     if (asg.dueAt && asg.dueAt.getTime() < Date.now()) throw AppException.forbidden('Đã hết hạn nộp bài')
+    if (asg.assignmentKind === 'VOCAB_GAME' || !asg.examId) {
+      throw AppException.badRequest('Bài tập trò chơi từ vựng được chơi tại mục Trò chơi từ vựng.')
+    }
 
     const [exam] = await this.db.select().from(exams).where(eq(exams.id, asg.examId)).limit(1)
     const fillHomework = exam?.source === FILL_EXAM_SOURCE && exam.status === 'DRAFT'

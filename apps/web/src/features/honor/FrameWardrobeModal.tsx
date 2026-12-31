@@ -52,6 +52,8 @@ function sourceBadge(source: PointLedgerSource): string {
   if (source === 'AUTO_YEAR') return 'Chốt Năm'
   if (source === 'STREAK') return 'Streak'
   if (source === 'PET_SHOP') return 'Shop Pet'
+  if (source === 'VOCAB_GAME_ASSIGNMENT') return 'Bài tập game'
+  if (source === 'PET_QUEST') return 'Nhiệm vụ Pet'
   return 'Admin'
 }
 

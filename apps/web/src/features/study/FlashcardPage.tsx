@@ -4,7 +4,7 @@ import { Card } from '@/components/ui/Primitives'
 import { PageLoading } from '@/components/ui/LoadingScreen'
 import { QueryErrorRedirect } from '@/features/errors/ErrorPages'
 import { ApiError } from '@/lib/api'
-import { NOTEBOOK_CARD_COLORS, type FlashcardDto, type NotebookCardColor } from '@toeic/shared'
+import { NOTEBOOK_CARD_COLORS, splitBilingualExample, type FlashcardDto, type NotebookCardColor } from '@toeic/shared'
 import { Bookmark, BookmarkCheck, Gamepad2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -98,7 +98,7 @@ export function FlashcardPage() {
     : '/study/games?source=notebook'
 
   return (
-    <div className="mx-auto max-w-xl space-y-6">
+    <div className="mx-auto max-w-2xl space-y-6">
       <CornerNotice notice={notice} />
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
@@ -141,29 +141,35 @@ export function FlashcardPage() {
               className="block w-full rounded-2xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50 focus-visible:ring-offset-2 focus-visible:ring-offset-paper"
               onClick={() => setFlipped((value) => !value)}
             >
-              <Card className="flex min-h-68 flex-col items-center justify-center p-8 text-center">
+              <Card className="flex min-h-80 flex-col items-center justify-center p-8 text-center sm:p-10">
                 {flipped ? (
                   <>
-                    <p className="text-xs font-semibold tracking-[0.06em] text-ink-soft uppercase">
+                    <p className="text-sm font-semibold tracking-[0.06em] text-ink-soft uppercase sm:text-base">
                       Nghĩa • {card.partOfSpeech}
                     </p>
-                    <p className="serif mt-3 w-full break-words text-3xl leading-snug text-ink">{card.meaning}</p>
-                    {card.example ? (
-                      <p className="mt-4 max-w-md rounded-xl bg-paper px-4 py-2.5 text-sm italic leading-relaxed text-ink-soft">
-                        “{card.example}”
-                      </p>
-                    ) : null}
+                    <p className="serif mt-4 w-full break-words text-3xl leading-snug text-ink sm:text-4xl">{card.meaning}</p>
+                    {card.example ? (() => {
+                      const parts = splitBilingualExample(card.example)
+                      return (
+                        <div className="mt-5 w-full max-w-lg space-y-1.5 rounded-xl bg-paper px-5 py-3.5 text-center leading-relaxed">
+                          <p className="text-base italic text-ink sm:text-lg">“{parts.english}”</p>
+                          {parts.vietnamese ? (
+                            <p className="text-sm text-ink-soft sm:text-base">({parts.vietnamese})</p>
+                          ) : null}
+                        </div>
+                      )
+                    })() : null}
                   </>
                 ) : (
                   <>
-                    <p className="text-sm font-semibold tracking-wide text-gold-deep">{card.partOfSpeech}</p>
-                    <p className="serif mt-3 w-full max-w-full break-words text-4xl sm:text-5xl">{card.word}</p>
+                    <p className="text-sm font-semibold tracking-wide text-gold-deep sm:text-base">{card.partOfSpeech}</p>
+                    <p className="serif mt-4 w-full max-w-full break-words text-5xl sm:text-6xl">{card.word}</p>
                     {card.topic || card.unit ? (
-                      <p className="mt-3 text-xs text-ink-soft">
+                      <p className="mt-4 text-sm text-ink-soft">
                         {card.topic ?? ''}{card.unit ? ` · Unit ${card.unit}` : ''}
                       </p>
                     ) : null}
-                    <p className="mt-6 text-sm text-ink-soft">Nhấn để lật nghĩa & câu mẫu</p>
+                    <p className="mt-7 text-sm text-ink-soft sm:text-base">Nhấn để lật nghĩa & câu mẫu</p>
                   </>
                 )}
               </Card>

@@ -4,8 +4,11 @@ import type {
   AssignmentDetailDto,
   AssignmentDto,
   AttemptDto,
+  CompleteVocabGameAssignmentInput,
+  CompleteVocabGameAssignmentResultDto,
   CreateAssignmentInput,
   CreateFillAssignmentInput,
+  CreateVocabGameAssignmentInput,
   ExamSummaryDto,
   ImportAuthoredExamInput,
   UpdateAssignmentInput,
@@ -54,6 +57,33 @@ export function useCreateFillAssignment() {
   return useMutation({
     mutationFn: (input: CreateFillAssignmentInput) => api<AssignmentDto>('/assignments/fill', { method: 'POST', body: input }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: assignmentKeys.all }),
+  })
+}
+
+export function useCreateVocabGameAssignment() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (input: CreateVocabGameAssignmentInput) =>
+      api<AssignmentDto>('/assignments/vocab-game', { method: 'POST', body: input }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: assignmentKeys.all }),
+  })
+}
+
+export function useCompleteVocabGameAssignment() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, input }: { id: string; input: CompleteVocabGameAssignmentInput }) =>
+      api<CompleteVocabGameAssignmentResultDto>(`/assignments/${id}/vocab-game/complete`, { method: 'POST', body: input }),
+    onSuccess: (_, { id }) => {
+      void qc.invalidateQueries({ queryKey: assignmentKeys.all })
+      void qc.invalidateQueries({ queryKey: assignmentKeys.one(id) })
+      void qc.invalidateQueries({ queryKey: ['study'] })
+      void qc.invalidateQueries({ queryKey: ['honor'] })
+      void qc.invalidateQueries({ queryKey: ['progress'] })
+      void qc.invalidateQueries({ queryKey: ['pets', 'me'] })
+      void qc.invalidateQueries({ queryKey: ['me', 'rewards'] })
+      void qc.invalidateQueries({ queryKey: ['me', 'dashboard'] })
+    },
   })
 }
 

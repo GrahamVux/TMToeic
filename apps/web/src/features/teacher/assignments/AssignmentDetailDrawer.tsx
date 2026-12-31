@@ -30,10 +30,10 @@ const FOCUSABLE_SELECTOR =
 
 type StudentFilter = 'PENDING' | 'COMPLETED' | 'ALL'
 
-function studentScoreText(s: AssignmentDetailDto['students'][number]): string {
+function studentScoreText(s: AssignmentDetailDto['students'][number], isGame: boolean): string {
   if (s.status === 'COMPLETED') {
     if (s.correctCount === null) return 'Đã nộp'
-    const raw = `${s.correctCount}/${s.totalQuestions} câu`
+    const raw = isGame ? `${s.correctCount}/${s.totalQuestions} điểm` : `${s.correctCount}/${s.totalQuestions} câu`
     return s.totalScore !== null ? `${s.totalScore}/990 · ${raw}` : raw
   }
   if (s.status === 'IN_PROGRESS') return 'Đang làm'
@@ -315,7 +315,7 @@ export function AssignmentDetailDrawer({
                       <div className="flex shrink-0 items-center gap-2.5 tabular-nums">
                         {s.focusLeaveCount ? <span className="font-medium text-warn">Rời tab {s.focusLeaveCount} lần</span> : null}
                         <span className={s.status === 'OVERDUE' ? 'font-medium text-danger' : s.status === 'COMPLETED' ? 'font-semibold text-ink' : 'text-ink-soft'}>
-                          {studentScoreText(s)}
+                          {studentScoreText(s, assignment.kind === 'VOCAB_GAME')}
                         </span>
                         {s.attemptId && s.status === 'COMPLETED' ? (
                           <Link to={`/admin/students/${s.studentId}/attempts/${s.attemptId}`} className="font-semibold text-gold-deep hover:underline">
@@ -389,19 +389,21 @@ export function AssignmentDetailDrawer({
                   </div>
                 ) : null}
 
-                <div className="space-y-1.5 border-t border-gold/20 pt-2.5">
-                  <p className="text-ink-soft">Ảnh đề đính kèm: {assignment.imageCount} ảnh</p>
-                  <FilePick
-                    label={uploadImages.isPending ? 'Đang tải ảnh…' : 'Thêm ảnh'}
-                    accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
-                    multiple
-                    disabled={uploadAudio.isPending || uploadImages.isPending}
-                    loading={uploadImages.isPending}
-                    onFiles={(files) => {
-                      if (files.length) void handleUploadImages(files)
-                    }}
-                  />
-                </div>
+                {assignment.kind !== 'VOCAB_GAME' ? (
+                  <div className="space-y-1.5 border-t border-gold/20 pt-2.5">
+                    <p className="text-ink-soft">Ảnh đề đính kèm: {assignment.imageCount} ảnh</p>
+                    <FilePick
+                      label={uploadImages.isPending ? 'Đang tải ảnh…' : 'Thêm ảnh'}
+                      accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+                      multiple
+                      disabled={uploadAudio.isPending || uploadImages.isPending}
+                      loading={uploadImages.isPending}
+                      onFiles={(files) => {
+                        if (files.length) void handleUploadImages(files)
+                      }}
+                    />
+                  </div>
+                ) : null}
 
                 {assignment.fillBlank && !assignment.inBank ? (
                   <div className="border-t border-gold/20 pt-2.5">

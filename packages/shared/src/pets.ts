@@ -496,6 +496,30 @@ export const INCUBATOR_PROGRESS_WEIGHTS = {
   assignmentSubmit: 30,
 } as const
 
+export const PET_QUEST_CYCLES = ['DAILY', 'WEEKLY', 'EVENT'] as const
+export type PetQuestCycle = (typeof PET_QUEST_CYCLES)[number]
+
+export const PET_QUEST_METRICS = [
+  'FLASHCARDS',
+  'VOCAB_GAMES',
+  'STUDY_SESSIONS',
+  'ASSIGNMENTS',
+  'CORRECT_ANSWERS',
+  'STUDY_DAYS',
+  'CHECK_IN',
+] as const
+export type PetQuestMetric = (typeof PET_QUEST_METRICS)[number]
+
+export const PET_QUEST_METRIC_LABELS: Record<PetQuestMetric, string> = {
+  FLASHCARDS: 'Ôn thẻ Flashcard',
+  VOCAB_GAMES: 'Hoàn thành ván game từ vựng',
+  STUDY_SESSIONS: 'Bài luyện đề hoặc game từ vựng',
+  ASSIGNMENTS: 'Hoàn thành bài tập được giao',
+  CORRECT_ANSWERS: 'Trả lời đúng câu hỏi',
+  STUDY_DAYS: 'Số ngày học trong kỳ',
+  CHECK_IN: 'Điểm danh nhận quà sự kiện',
+}
+
 export type PetQuestReward = {
   itemId: PetInventoryItemId
   quantity: number
@@ -504,26 +528,35 @@ export type PetQuestReward = {
 export type PetQuestDef = {
   id: 'daily-cards' | 'daily-study' | 'weekly-assignment' | 'weekly-practice' | 'weekly-streak'
   cycle: 'DAILY' | 'WEEKLY'
+  metric: PetQuestMetric
   title: string
   description: string
   target: number
   unitLabel: string
   rewards: readonly PetQuestReward[]
+  rewardPetXp: number
+  rewardPoints: number
+  sortOrder: number
 }
 
 export const PET_QUESTS: readonly PetQuestDef[] = [
   {
     id: 'daily-cards',
     cycle: 'DAILY',
+    metric: 'FLASHCARDS',
     title: 'Ôn 10 thẻ Flashcard hôm nay',
     description: 'Ôn từ vựng qua Flashcard để nhận thức ăn cho Pet.',
     target: 10,
     unitLabel: 'thẻ',
     rewards: [{ itemId: 'food-common', quantity: 2 }],
+    rewardPetXp: 0,
+    rewardPoints: 0,
+    sortOrder: 10,
   },
   {
     id: 'daily-study',
     cycle: 'DAILY',
+    metric: 'STUDY_SESSIONS',
     title: 'Hoàn thành 1 bài luyện hoặc game từ vựng',
     description: 'Nộp 1 bài luyện đề (có làm bài) hoặc hoàn thành 1 ván game từ vựng hôm nay.',
     target: 1,
@@ -532,10 +565,14 @@ export const PET_QUESTS: readonly PetQuestDef[] = [
       { itemId: 'food-rare', quantity: 1 },
       { itemId: 'egg-common', quantity: 1 },
     ],
+    rewardPetXp: 0,
+    rewardPoints: 0,
+    sortOrder: 20,
   },
   {
     id: 'weekly-assignment',
     cycle: 'WEEKLY',
+    metric: 'ASSIGNMENTS',
     title: 'Hoàn thành 1 Bài tập Thầy giao trong tuần',
     description: 'Nộp ít nhất 1 bài tập giáo viên giao trong tuần này.',
     target: 1,
@@ -544,10 +581,14 @@ export const PET_QUESTS: readonly PetQuestDef[] = [
       { itemId: 'egg-rare', quantity: 1 },
       { itemId: 'food-rare', quantity: 2 },
     ],
+    rewardPetXp: 0,
+    rewardPoints: 0,
+    sortOrder: 30,
   },
   {
     id: 'weekly-practice',
     cycle: 'WEEKLY',
+    metric: 'CORRECT_ANSWERS',
     title: 'Trả lời đúng 30 câu hỏi trong tuần',
     description: 'Tích lũy 30 câu đúng qua các bài luyện đề & bài tập tuần này.',
     target: 30,
@@ -556,10 +597,14 @@ export const PET_QUESTS: readonly PetQuestDef[] = [
       { itemId: 'evo-stone', quantity: 1 },
       { itemId: 'food-epic', quantity: 1 },
     ],
+    rewardPetXp: 0,
+    rewardPoints: 0,
+    sortOrder: 40,
   },
   {
     id: 'weekly-streak',
     cycle: 'WEEKLY',
+    metric: 'STUDY_DAYS',
     title: 'Học đều đặn 5 ngày trong tuần',
     description: 'Có hoạt động học tập ít nhất 5 ngày khác nhau trong tuần này.',
     target: 5,
@@ -568,10 +613,13 @@ export const PET_QUESTS: readonly PetQuestDef[] = [
       { itemId: 'egg-epic', quantity: 1 },
       { itemId: 'evo-stone', quantity: 1 },
     ],
+    rewardPetXp: 0,
+    rewardPoints: 0,
+    sortOrder: 50,
   },
 ] as const
 
-export type PetQuestId = (typeof PET_QUESTS)[number]['id']
+export type PetQuestId = string
 
 export type PetShopCatalogItem = {
   itemId: PetInventoryItemId
@@ -629,8 +677,11 @@ export type IncubatorSlotDto = {
 }
 
 export type PetQuestDto = {
-  id: PetQuestId
-  cycle: 'DAILY' | 'WEEKLY'
+  id: string
+  cycle: PetQuestCycle
+  metric: PetQuestMetric
+  isBuiltin: boolean
+  enabled: boolean
   title: string
   description: string
   progress: number
@@ -639,6 +690,30 @@ export type PetQuestDto = {
   claimed: boolean
   claimable: boolean
   rewards: readonly PetQuestReward[]
+  rewardPetXp: number
+  rewardPoints: number
+  startsAt: string | null
+  endsAt: string | null
+}
+
+export type AdminPetQuestDto = {
+  id: string
+  isBuiltin: boolean
+  enabled: boolean
+  cycle: PetQuestCycle
+  metric: PetQuestMetric
+  title: string
+  description: string
+  target: number
+  unitLabel: string
+  rewards: PetQuestReward[]
+  rewardPetXp: number
+  rewardPoints: number
+  startsAt: string | null
+  endsAt: string | null
+  sortOrder: number
+  createdAt: string
+  updatedAt: string
 }
 
 export type PetShopItemDto = PetShopCatalogItem & {
@@ -716,9 +791,60 @@ export const equipPetStageSchema = z.object({
 export type EquipPetStageInput = z.infer<typeof equipPetStageSchema>
 
 export const claimPetQuestSchema = z.object({
-  questId: z.enum(['daily-cards', 'daily-study', 'weekly-assignment', 'weekly-practice', 'weekly-streak']),
+  questId: z.string().trim().min(1).max(80),
 })
 export type ClaimPetQuestInput = z.infer<typeof claimPetQuestSchema>
+
+export const adminUpsertPetQuestSchema = z
+  .object({
+    title: z.string().trim().min(3, 'Tiêu đề tối thiểu 3 ký tự').max(140),
+    description: z.string().trim().max(400).default(''),
+    cycle: z.enum(PET_QUEST_CYCLES),
+    metric: z.enum(PET_QUEST_METRICS),
+    target: z.number().int().min(1).max(1000),
+    unitLabel: z.string().trim().min(1).max(24),
+    enabled: z.boolean().default(true),
+    rewards: z
+      .array(
+        z.object({
+          itemId: z.enum(PET_INVENTORY_ITEM_IDS),
+          quantity: z.number().int().min(1).max(50),
+        }),
+      )
+      .max(5)
+      .default([]),
+    rewardPetXp: z.number().int().min(0).max(2000).default(0),
+    rewardPoints: z.number().int().min(0).max(1000).default(0),
+    startsAt: z
+      .string()
+      .trim()
+      .refine((s) => !Number.isNaN(Date.parse(s)), 'Ngày bắt đầu không hợp lệ')
+      .nullable()
+      .optional(),
+    endsAt: z
+      .string()
+      .trim()
+      .refine((s) => !Number.isNaN(Date.parse(s)), 'Ngày kết thúc không hợp lệ')
+      .nullable()
+      .optional(),
+    sortOrder: z.number().int().min(0).max(9999).default(100),
+  })
+  .superRefine((v, ctx) => {
+    if (v.rewards.length === 0 && v.rewardPetXp <= 0 && v.rewardPoints <= 0) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['rewards'],
+        message: 'Chọn ít nhất 1 phần thưởng (vật phẩm, EXP Pet hoặc Điểm thưởng).',
+      })
+    }
+    if (v.metric === 'CHECK_IN' && v.target !== 1) {
+      ctx.addIssue({ code: 'custom', path: ['target'], message: 'Nhiệm vụ điểm danh phải có mục tiêu là 1.' })
+    }
+    if (v.startsAt && v.endsAt && Date.parse(v.endsAt) <= Date.parse(v.startsAt)) {
+      ctx.addIssue({ code: 'custom', path: ['endsAt'], message: 'Ngày kết thúc phải sau ngày bắt đầu.' })
+    }
+  })
+export type AdminUpsertPetQuestInput = z.infer<typeof adminUpsertPetQuestSchema>
 
 export const buyPetShopSchema = z.object({
   itemId: z.enum(PET_INVENTORY_ITEM_IDS),

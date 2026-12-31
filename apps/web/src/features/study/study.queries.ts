@@ -190,6 +190,10 @@ export function useCompleteVocabGame() {
       refreshStudy(qc)
       void qc.invalidateQueries({ queryKey: ['honor'] })
       void qc.invalidateQueries({ queryKey: ['progress'] })
+      void qc.invalidateQueries({ queryKey: ['assignments'] })
+      void qc.invalidateQueries({ queryKey: ['pets', 'me'] })
+      void qc.invalidateQueries({ queryKey: ['me', 'rewards'] })
+      void qc.invalidateQueries({ queryKey: ['me', 'dashboard'] })
     },
   })
 }

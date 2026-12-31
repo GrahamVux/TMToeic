@@ -13,6 +13,7 @@ const NOW = new Date('2026-12-31T13:00:00+07:00').getTime()
 function makeAssignment(patch: Partial<AssignmentDto> = {}): AssignmentDto {
   return {
     id: 'a-1',
+    kind: 'EXAM',
     title: 'Luyện Part 5 tuần 12',
     description: null,
     examId: 'e-1',
@@ -138,6 +139,28 @@ describe('filterAndSortAssignments & buildAssignmentStatusTabs', () => {
       NOW,
     )
     expect(byProgressAsc.map((x) => x.id)).toEqual(['2', '3', '1'])
+
+    const withGame = [
+      ...items,
+      makeAssignment({
+        id: '4',
+        kind: 'VOCAB_GAME',
+        title: 'Game Mix Unit 1',
+        examId: null,
+        examTitle: '600 TOEIC · Unit 1',
+        examCode: '',
+        partCodes: [],
+        parts: [],
+        durationSeconds: 0,
+        vocabGame: { vocabSetId: 'v-1', vocabSetTitle: '600 TOEIC', unitIndex: 1, gameKind: 'MIX', wordCount: 10 },
+      }),
+    ]
+    const byGame = filterAndSortAssignments(
+      withGame,
+      { tab: 'ALL', query: '', classId: 'ALL', type: 'VOCAB_GAME', skill: 'ALL', due: 'ALL', sort: 'newest' },
+      NOW,
+    )
+    expect(byGame.map((x) => x.id)).toEqual(['4'])
   })
 })
 

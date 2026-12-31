@@ -371,7 +371,15 @@ export type UnlockedFrameDto = {
   expiresAt: string | null
 }
 
-export type PointLedgerSource = 'AUTO_WEEK' | 'AUTO_MONTH' | 'AUTO_YEAR' | 'STREAK' | 'ADMIN' | 'PET_SHOP'
+export type PointLedgerSource =
+  | 'AUTO_WEEK'
+  | 'AUTO_MONTH'
+  | 'AUTO_YEAR'
+  | 'STREAK'
+  | 'ADMIN'
+  | 'PET_SHOP'
+  | 'VOCAB_GAME_ASSIGNMENT'
+  | 'PET_QUEST'
 
 export type PointLedgerEntryDto = {
   id: string

@@ -7,6 +7,7 @@ const now = Date.parse('2026-10-24T12:00:00Z')
 function assignment(patch: Partial<AssignmentDto>): AssignmentDto {
   return {
     id: 'a',
+    kind: 'EXAM',
     title: 'Bài Part 5',
     description: null,
     examId: 'e',

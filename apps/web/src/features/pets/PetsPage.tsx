@@ -31,6 +31,7 @@ import { parsePetTab, type PetTabId } from '@/features/honor/frame-wardrobe.util
 import { CheckCircle2, Coins, Crown, Egg, Gift, Lock, ShoppingBag, Sparkles, Star, Utensils } from 'lucide-react'
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import { AdminPetQuestsPanel } from './AdminPetQuestsPanel'
 import { PetModelViewer } from './PetModelViewer'
 import {
   useBuyPetShop,
@@ -46,7 +47,7 @@ import {
 } from './pets.queries'
 
 export function PetsPage() {
-  const { viewing } = useAuth()
+  const { user, viewing } = useAuth()
   const { openWardrobe } = useWardrobe()
   const readonly = Boolean(viewing)
   const { data, isPending, error } = usePetState()
@@ -648,61 +649,95 @@ export function PetsPage() {
 
       {/* TAB 3: QUESTS */}
       {tab === 'quests' ? (
-        <div className="space-y-3">
-          {data.quests.map((q) => {
-            const pct = Math.min(100, Math.round((q.progress / q.target) * 100))
-            return (
-              <Card key={q.id} className="p-5">
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="min-w-0 flex-1 space-y-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Badge tone={q.cycle === 'DAILY' ? 'teal' : 'gold'}>
-                        {q.cycle === 'DAILY' ? 'Hằng ngày' : 'Hằng tuần'}
-                      </Badge>
-                      <h3 className="font-bold text-ink">{q.title}</h3>
-                    </div>
-                    <p className="text-sm text-ink-soft">{q.description}</p>
-                    <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-gold-deep">
-                      <span>Phần thưởng:</span>
-                      {q.rewards.map((r) => (
-                        <span key={r.itemId} className="rounded-full border border-gold/35 bg-paper-2 px-2.5 py-0.5 text-ink">
-                          +{r.quantity} {getPetItemLabel(r.itemId)}
-                        </span>
-                      ))}
-                    </div>
-                    <div className="max-w-md pt-1">
-                      <div className="mb-1 flex justify-between text-xs font-semibold text-ink-soft">
-                        <span>Tiến độ</span>
-                        <span className="tabular-nums">{q.progress}/{q.target} {q.unitLabel}</span>
+        <div className="space-y-4">
+          {user?.role === 'ADMIN' && !readonly ? (
+            <AdminPetQuestsPanel
+              onNotice={(msg, isError) => setNotice(isError ? flashError(msg) : flashNotice(msg))}
+            />
+          ) : null}
+
+          <div className="space-y-3">
+            {data.quests.map((q) => {
+              const pct = Math.min(100, Math.round((q.progress / q.target) * 100))
+              const cycleBadge =
+                q.cycle === 'DAILY'
+                  ? { label: 'Hằng ngày', tone: 'teal' as const }
+                  : q.cycle === 'WEEKLY'
+                    ? { label: 'Hằng tuần', tone: 'gold' as const }
+                    : { label: 'Sự kiện', tone: 'warn' as const }
+              const ctaLabel = q.claimable
+                ? q.metric === 'CHECK_IN'
+                  ? 'Điểm danh nhận quà'
+                  : 'Nhận thưởng'
+                : 'Chưa đủ'
+              return (
+                <Card key={q.id} className="p-5">
+                  <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0 flex-1 space-y-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge tone={cycleBadge.tone}>{cycleBadge.label}</Badge>
+                        <h3 className="font-bold text-ink">{q.title}</h3>
+                        {q.cycle === 'EVENT' && q.endsAt ? (
+                          <span className="text-xs font-medium text-ink-soft">
+                            đến {new Date(q.endsAt).toLocaleDateString('vi-VN')}
+                          </span>
+                        ) : null}
                       </div>
-                      <ProgressBar value={pct} />
+                      <p className="text-sm text-ink-soft">{q.description}</p>
+                      <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-gold-deep">
+                        <span>Phần thưởng:</span>
+                        {q.rewardPetXp > 0 ? (
+                          <span className="rounded-full border border-success/40 bg-success-soft px-2.5 py-0.5 text-success">
+                            +{q.rewardPetXp} EXP Pet
+                          </span>
+                        ) : null}
+                        {q.rewardPoints > 0 ? (
+                          <span className="rounded-full border border-warn/40 bg-warn-soft px-2.5 py-0.5 text-warn">
+                            +{q.rewardPoints} điểm thưởng
+                          </span>
+                        ) : null}
+                        {q.rewards.map((r) => (
+                          <span key={r.itemId} className="rounded-full border border-gold/35 bg-paper-2 px-2.5 py-0.5 text-ink">
+                            +{r.quantity} {getPetItemLabel(r.itemId)}
+                          </span>
+                        ))}
+                      </div>
+                      {q.metric !== 'CHECK_IN' ? (
+                        <div className="max-w-md pt-1">
+                          <div className="mb-1 flex justify-between text-xs font-semibold text-ink-soft">
+                            <span>Tiến độ</span>
+                            <span className="tabular-nums">{q.progress}/{q.target} {q.unitLabel}</span>
+                          </div>
+                          <ProgressBar value={pct} />
+                        </div>
+                      ) : null}
+                    </div>
+                    <div className="shrink-0">
+                      {q.claimed ? (
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-success-soft px-3.5 py-2 text-xs font-bold text-success">
+                          <CheckCircle2 className="size-4" /> Đã nhận
+                        </span>
+                      ) : (
+                        <Button
+                          variant={q.claimable ? 'gold' : 'paper'}
+                          loading={claimQuest.isPending && claimQuest.variables?.questId === q.id}
+                          disabled={readonly || !q.claimable || claimQuest.isPending}
+                          onClick={() =>
+                            void runAction(
+                              () => claimQuest.mutateAsync({ questId: q.id }),
+                              `Đã nhận thưởng nhiệm vụ "${q.title}"!`,
+                            )
+                          }
+                        >
+                          {ctaLabel}
+                        </Button>
+                      )}
                     </div>
                   </div>
-                  <div className="shrink-0">
-                    {q.claimed ? (
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-success-soft px-3.5 py-2 text-xs font-bold text-success">
-                        <CheckCircle2 className="size-4" /> Đã nhận
-                      </span>
-                    ) : (
-                      <Button
-                        variant={q.claimable ? 'gold' : 'paper'}
-                        loading={claimQuest.isPending && claimQuest.variables?.questId === q.id}
-                        disabled={readonly || !q.claimable || claimQuest.isPending}
-                        onClick={() =>
-                          void runAction(
-                            () => claimQuest.mutateAsync({ questId: q.id }),
-                            `Đã nhận thưởng nhiệm vụ "${q.title}"!`,
-                          )
-                        }
-                      >
-                        {q.claimable ? 'Nhận thưởng' : 'Chưa đủ'}
-                      </Button>
-                    )}
-                  </div>
-                </div>
-              </Card>
-            )
-          })}
+                </Card>
+              )
+            })}
+          </div>
         </div>
       ) : null}
 

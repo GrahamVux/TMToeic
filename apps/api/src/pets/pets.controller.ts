@@ -1,6 +1,7 @@
-import { Body, Controller, Get, Patch, Post, Req } from '@nestjs/common'
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Req } from '@nestjs/common'
 import {
   adminGrantPetItemSchema,
+  adminUpsertPetQuestSchema,
   buyPetShopSchema,
   claimPetQuestSchema,
   equipPetSchema,
@@ -84,5 +85,35 @@ export class PetsController {
   @Post('admin/pets/grant')
   adminGrant(@CurrentUser() user: AuthUser, @Body() body: unknown, @Req() req: Request) {
     return this.pets.adminGrant({ id: user.id, role: user.role }, parse(adminGrantPetItemSchema, body), clientIp(req))
+  }
+
+  @Roles('ADMIN')
+  @Get('admin/pets/quests')
+  adminListQuests() {
+    return this.pets.adminListQuests()
+  }
+
+  @Roles('ADMIN')
+  @Post('admin/pets/quests')
+  adminCreateQuest(@CurrentUser() user: AuthUser, @Body() body: unknown, @Req() req: Request) {
+    return this.pets.adminCreateQuest(user.id, parse(adminUpsertPetQuestSchema, body), clientIp(req))
+  }
+
+  @Roles('ADMIN')
+  @Patch('admin/pets/quests/:id')
+  adminUpdateQuest(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body() body: unknown,
+    @Req() req: Request,
+  ) {
+    return this.pets.adminUpdateQuest(user.id, id, parse(adminUpsertPetQuestSchema, body), clientIp(req))
+  }
+
+  @Roles('ADMIN')
+  @Delete('admin/pets/quests/:id')
+  @HttpCode(204)
+  adminDeleteQuest(@CurrentUser() user: AuthUser, @Param('id') id: string, @Req() req: Request) {
+    return this.pets.adminDeleteQuest(user.id, id, clientIp(req))
   }
 }

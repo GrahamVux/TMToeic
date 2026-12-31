@@ -60,6 +60,7 @@ import {
   type AssignmentTypeFilter,
 } from './assignment-management'
 import { FillAssignForm } from './FillAssignForm'
+import { VocabGameAssignForm } from './VocabGameAssignForm'
 
 export function TeacherAssignmentsPage() {
   const { user } = useAuth()
@@ -79,7 +80,7 @@ export function TeacherAssignmentsPage() {
 
   const initialExamParam = params.get('examId')
   const [composerOpen, setComposerOpen] = useState(Boolean(initialExamParam))
-  const [composer, setComposer] = useState<'bank' | 'fill'>('bank')
+  const [composer, setComposer] = useState<'bank' | 'fill' | 'game'>('bank')
 
   const published = (exams.data ?? []).filter((e) => e.status === 'PUBLISHED')
   const [examId, setExamId] = useState(initialExamParam ?? '')
@@ -190,7 +191,12 @@ export function TeacherAssignmentsPage() {
       list.push({ key: 'classFilter', label: `Lớp: ${name}` })
     }
     if (typeFilter !== 'ALL') {
-      const map: Record<Exclude<AssignmentTypeFilter, 'ALL'>, string> = { WHOLE: 'Cả bộ đề', PART: 'Luyện Part', FILL: 'Điền từ' }
+      const map: Record<Exclude<AssignmentTypeFilter, 'ALL'>, string> = {
+        WHOLE: 'Cả bộ đề',
+        PART: 'Luyện Part',
+        FILL: 'Điền từ',
+        VOCAB_GAME: 'Trò chơi từ vựng',
+      }
       list.push({ key: 'typeFilter', label: `Loại: ${map[typeFilter]}` })
     }
     if (skillScopeFilter !== 'ALL') {
@@ -402,6 +408,18 @@ export function TeacherAssignmentsPage() {
               >
                 Điền từ
               </button>
+              <button
+                type="button"
+                aria-pressed={composer === 'game'}
+                className={
+                  composer === 'game'
+                    ? 'min-h-9 rounded-lg bg-button px-3.5 py-1.5 text-xs font-semibold text-button-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50'
+                    : 'min-h-9 rounded-lg bg-cream px-3.5 py-1.5 text-xs font-semibold text-ink-soft ring-1 ring-ink/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50'
+                }
+                onClick={() => setComposer('game')}
+              >
+                Trò chơi từ vựng
+              </button>
             </div>
             <button
               type="button"
@@ -418,6 +436,14 @@ export function TeacherAssignmentsPage() {
                 setComposerOpen(false)
                 setPage(1)
                 setNotice(flashNotice('Đã giao bài điền từ mới.'))
+              }}
+            />
+          ) : composer === 'game' ? (
+            <VocabGameAssignForm
+              onAssigned={() => {
+                setComposerOpen(false)
+                setPage(1)
+                setNotice(flashNotice('Đã giao bài tập trò chơi từ vựng mới.'))
               }}
             />
           ) : (
@@ -738,6 +764,7 @@ export function TeacherAssignmentsPage() {
                 { value: 'WHOLE', label: 'Cả bộ đề' },
                 { value: 'PART', label: 'Luyện Part' },
                 { value: 'FILL', label: 'Điền từ' },
+                { value: 'VOCAB_GAME', label: 'Trò chơi từ vựng' },
               ]}
               onChange={(v) => {
                 setTypeFilter(v)
@@ -1089,7 +1116,9 @@ function AssignmentCard({
       <h3 className="mt-2 min-h-[2.75rem] line-clamp-2 text-sm font-semibold leading-snug text-ink">{assignment.title}</h3>
 
       <p className="mt-1.5 truncate text-xs text-ink-soft">
-        {assignment.examCode} · {scopeText} · {Math.round(assignment.durationSeconds / 60)} phút
+        {assignment.kind === 'VOCAB_GAME'
+          ? `${assignment.examTitle} · ${scopeText}`
+          : `${assignment.examCode} · ${scopeText} · ${Math.round(assignment.durationSeconds / 60)} phút`}
       </p>
 
       <p className={`mt-1 text-xs ${due.overdue ? 'font-medium text-danger' : 'text-ink-soft'}`}>{due.text}</p>

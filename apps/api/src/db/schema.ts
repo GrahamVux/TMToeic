@@ -16,7 +16,21 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core'
-import { ASSET_PROVIDERS, ASSIGNMENT_LIFECYCLES, ATTEMPT_STATUSES, EXAM_MODES, EXAM_STATUSES, ROLES, SKILLS, THEME_PRESET_IDS, USER_STATUSES, type AssetStatus } from '@toeic/shared'
+import {
+  ASSET_PROVIDERS,
+  ASSIGNMENT_LIFECYCLES,
+  ATTEMPT_STATUSES,
+  EXAM_MODES,
+  EXAM_STATUSES,
+  ROLES,
+  SKILLS,
+  THEME_PRESET_IDS,
+  USER_STATUSES,
+  type AssetStatus,
+  type AssignmentRewardConfig,
+  type AssignmentVocabGameConfig,
+  type PetQuestReward,
+} from '@toeic/shared'
 
 export const roleEnum = pgEnum('role', ROLES)
 export const userStatusEnum = pgEnum('user_status', USER_STATUSES)
@@ -353,11 +367,12 @@ export const assignments = pgTable(
     title: text('title').notNull(),
     description: text('description'),
     createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
-    examId: uuid('exam_id')
-      .notNull()
-      .references(() => exams.id, { onDelete: 'restrict' }),
+    assignmentKind: text('assignment_kind').notNull().default('EXAM'),
+    examId: uuid('exam_id').references(() => exams.id, { onDelete: 'restrict' }),
     partCodes: jsonb('part_codes').$type<string[]>().notNull(),
     durationSeconds: integer('duration_seconds').notNull(),
+    vocabGameConfig: jsonb('vocab_game_config').$type<AssignmentVocabGameConfig | null>(),
+    rewardConfig: jsonb('reward_config').$type<AssignmentRewardConfig | null>(),
     dueAt: timestamp('due_at', { withTimezone: true }),
     status: assignmentLifecycleEnum('status').notNull().default('DRAFT'),
     publishedAt: timestamp('published_at', { withTimezone: true }),
@@ -366,6 +381,31 @@ export const assignments = pgTable(
     ...timestamps,
   },
   (t) => [index('assignments_exam_idx').on(t.examId), index('assignments_status_idx').on(t.status, t.dueAt)],
+).enableRLS()
+
+export const assignmentVocabSubmissions = pgTable(
+  'assignment_vocab_submissions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    assignmentId: uuid('assignment_id')
+      .notNull()
+      .references(() => assignments.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    gameKind: text('game_kind').notNull(),
+    score: integer('score').notNull(),
+    totalItems: integer('total_items').notNull(),
+    rewardGranted: boolean('reward_granted').notNull().default(false),
+    rewardPointsAwarded: integer('reward_points_awarded').notNull().default(0),
+    rewardFoodId: text('reward_food_id'),
+    rewardFoodQty: integer('reward_food_qty').notNull().default(0),
+    completedAt: timestamp('completed_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('assignment_vocab_submissions_uq').on(t.assignmentId, t.userId),
+    index('assignment_vocab_submissions_user_idx').on(t.userId),
+  ],
 ).enableRLS()
 
 /** Scanned exam pages shown to students while they do this homework. */
@@ -878,6 +918,30 @@ export const userPetSkins = pgTable(
     expiresAt: timestamp('expires_at', { withTimezone: true }),
   },
   (t) => [primaryKey({ columns: [t.userId, t.skinId] })],
+).enableRLS()
+
+export const petQuestDefinitions = pgTable(
+  'pet_quest_definitions',
+  {
+    id: text('id').primaryKey(),
+    isBuiltin: boolean('is_builtin').notNull().default(false),
+    enabled: boolean('enabled').notNull().default(true),
+    cycle: text('cycle').notNull(),
+    metric: text('metric').notNull(),
+    title: text('title').notNull(),
+    description: text('description').notNull().default(''),
+    target: integer('target').notNull().default(1),
+    unitLabel: text('unit_label').notNull().default('lượt'),
+    rewards: jsonb('rewards').$type<PetQuestReward[]>().notNull().default([]),
+    rewardPetXp: integer('reward_pet_xp').notNull().default(0),
+    rewardPoints: integer('reward_points').notNull().default(0),
+    startsAt: timestamp('starts_at', { withTimezone: true }),
+    endsAt: timestamp('ends_at', { withTimezone: true }),
+    sortOrder: integer('sort_order').notNull().default(100),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
 ).enableRLS()
 
 export const userPetQuestClaims = pgTable(

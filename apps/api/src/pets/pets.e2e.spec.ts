@@ -221,4 +221,111 @@ describe('Pet system (e2e on PGlite)', () => {
     expect(sStage1.status).toBe(200)
     expect(sStage1.body.activePet.displayStage).toBe(1)
   })
+
+  it('supports admin CRUD for custom pet quests (Daily/Weekly/Event/Check-in), built-in guards, direct Pet EXP, and no-pet conversion', async () => {
+    // Teacher cannot access /admin/pets/quests
+    const tUser = await admin.post('/users/staff').send({ fullName: 'GV Quest', username: `gv.quest.${Date.now()}`, role: 'TEACHER' })
+    expect(tUser.status).toBe(201)
+    const tTemp = tUser.body.temporaryPassword as string
+    const tLogin = await login(app, tUser.body.user.username as string, tTemp)
+    await tLogin.c.post('/auth/change-password').send({ currentPassword: tTemp, newPassword: 'TeacherPass99' })
+    expect((await tLogin.c.get('/admin/pets/quests')).status).toBe(403)
+
+    // Lists 5 built-in quests
+    const listRes = await admin.get('/admin/pets/quests')
+    expect(listRes.status).toBe(200)
+    expect((listRes.body as Array<{ id: string }>).length).toBeGreaterThanOrEqual(5)
+    expect((listRes.body as Array<{ id: string }>).some((q) => q.id === 'daily-cards')).toBe(true)
+
+    // Cannot delete built-in quest
+    expect((await admin.delete('/admin/pets/quests/daily-cards')).status).toBe(400)
+
+    // Can disable & re-enable built-in quest
+    const builtIn = (listRes.body as Array<Record<string, unknown>>).find((q) => q.id === 'daily-cards')!
+    const offRes = await admin.patch('/admin/pets/quests/daily-cards').send({
+      title: builtIn.title,
+      description: builtIn.description,
+      cycle: builtIn.cycle,
+      metric: builtIn.metric,
+      target: builtIn.target,
+      unitLabel: builtIn.unitLabel,
+      enabled: false,
+      rewards: builtIn.rewards,
+      rewardPetXp: builtIn.rewardPetXp,
+      rewardPoints: builtIn.rewardPoints,
+      sortOrder: builtIn.sortOrder,
+    })
+    expect(offRes.status).toBe(200)
+    const hiddenMe = await student.get('/pets/me')
+    expect((hiddenMe.body.quests as Array<{ id: string }>).some((q) => q.id === 'daily-cards')).toBe(false)
+
+    // Re-enable built-in quest
+    const onRes = await admin.patch('/admin/pets/quests/daily-cards').send({
+      title: builtIn.title,
+      description: builtIn.description,
+      cycle: builtIn.cycle,
+      metric: builtIn.metric,
+      target: builtIn.target,
+      unitLabel: builtIn.unitLabel,
+      enabled: true,
+      rewards: builtIn.rewards,
+      rewardPetXp: builtIn.rewardPetXp,
+      rewardPoints: builtIn.rewardPoints,
+      sortOrder: builtIn.sortOrder,
+    })
+    expect(onRes.status).toBe(200)
+
+    // Create custom EVENT CHECK_IN quest with direct Pet EXP + Reward Points + food item
+    const created = await admin.post('/admin/pets/quests').send({
+      title: 'Điểm danh Năm Mới 2027',
+      description: 'Nhận quà sự kiện đầu năm',
+      cycle: 'EVENT',
+      metric: 'CHECK_IN',
+      target: 1,
+      unitLabel: 'lượt',
+      enabled: true,
+      rewards: [{ itemId: 'food-epic', quantity: 1 }],
+      rewardPetXp: 60,
+      rewardPoints: 30,
+      startsAt: new Date(Date.now() - 3600_000).toISOString(),
+      endsAt: new Date(Date.now() + 86_400_000).toISOString(),
+    })
+    expect(created.status).toBe(201)
+    const questId = created.body.id as string
+
+    // Student with active pet claims -> gets direct EXP + 30 points + 1 food-epic
+    const beforeStudent = await student.get('/pets/me')
+    const qView = (beforeStudent.body.quests as Array<{ id: string; claimable: boolean }>).find((q) => q.id === questId)
+    expect(qView?.claimable).toBe(true)
+    const beforePts = Number(beforeStudent.body.rewardPoints)
+    const beforeEpic = Number(beforeStudent.body.inventory['food-epic'] ?? 0)
+    const beforeLevel = Number(beforeStudent.body.activePet.level)
+    const beforeXp = Number(beforeStudent.body.activePet.xp)
+
+    const claimed = await student.post('/pets/quests/claim').send({ questId })
+    expect(claimed.status).toBe(201)
+    expect(Number(claimed.body.rewardPoints)).toBe(beforePts + 30)
+    expect(Number(claimed.body.inventory['food-epic'])).toBe(beforeEpic + 1)
+    const xpIncreased =
+      Number(claimed.body.activePet.level) > beforeLevel ||
+      Number(claimed.body.activePet.xp) > beforeXp
+    expect(xpIncreased).toBe(true)
+
+    // Duplicate claim -> 409
+    expect((await student.post('/pets/quests/claim').send({ questId })).status).toBe(409)
+
+    // Brand-new student with NO pet claims -> rewardPetXp (60) converts to ceil(60/25) = 3 food-common
+    const noPetRes = await admin.post('/users/students').send({ fullName: 'HV Chưa Có Pet' })
+    const noPetTemp = noPetRes.body.temporaryPassword as string
+    const npLogin = await login(app, noPetRes.body.user.studentCode as string, noPetTemp)
+    await npLogin.c.post('/auth/change-password').send({ currentPassword: noPetTemp, newPassword: 'StudentPass99' })
+    const npClaim = await npLogin.c.post('/pets/quests/claim').send({ questId })
+    expect(npClaim.status).toBe(201)
+    expect(Number(npClaim.body.inventory['food-common'])).toBe(3)
+    expect(Number(npClaim.body.inventory['food-epic'])).toBe(1)
+    expect(Number(npClaim.body.rewardPoints)).toBe(30)
+
+    // Delete custom quest -> 204
+    expect((await admin.delete(`/admin/pets/quests/${questId}`)).status).toBe(204)
+  })
 })

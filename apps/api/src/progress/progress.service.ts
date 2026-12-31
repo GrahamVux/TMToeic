@@ -423,6 +423,10 @@ export class ProgressService {
               select 1 from attempts t
               where t.assignment_id = g.id and t.user_id = s.user_id and t.status in ('SUBMITTED', 'EXPIRED')
             )
+            and not exists (
+              select 1 from assignment_vocab_submissions avs
+              where avs.assignment_id = g.id and avs.user_id = s.user_id
+            )
           group by s.user_id
         )
         select act.id, act.full_name, act.student_code, act.must_change, act.last_at, act.correct, act.graded,
