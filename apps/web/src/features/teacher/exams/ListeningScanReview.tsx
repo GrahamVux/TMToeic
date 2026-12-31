@@ -1,11 +1,19 @@
 import { Button } from '@/components/ui/Button'
 import { FilePick } from '@/components/ui/FilePick'
+import { Modal } from '@/components/ui/Modal'
 import { Card, Input } from '@/components/ui/Primitives'
 import { partName } from '@/features/exams/exams.queries'
 import { cn } from '@/lib/cn'
 import { PART_SEED, type ListeningScanInput } from '@toeic/shared'
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
-import { listeningScanProblems, listeningScanWarnings } from './listening-scan.utils'
+import {
+  listeningScanImageTargets,
+  listeningScanProblems,
+  listeningScanWarnings,
+  scanGroupAnchorId,
+  scanQuestionAnchorId,
+  type ListeningScanImageTarget,
+} from './listening-scan.utils'
 
 type Draft = ListeningScanInput
 
@@ -29,7 +37,9 @@ function partCodesOf(draft: Draft) {
 
 function ReviewDock({
   parts,
+  imageTargets,
   active,
+  activeImage,
   busy,
   canSave,
   stale,
@@ -37,12 +47,16 @@ function ReviewDock({
   pos,
   dockRef,
   onJump,
+  onJumpImage,
   onRecut,
   onSave,
+  onRequestDiscard,
   onTop,
 }: {
   parts: string[]
+  imageTargets: ListeningScanImageTarget[]
   active: string | null
+  activeImage: string | null
   busy: boolean
   canSave: boolean
   stale: boolean
@@ -50,50 +64,139 @@ function ReviewDock({
   pos: { top: number; left: number; width: number }
   dockRef: RefObject<HTMLElement | null>
   onJump: (code: string) => void
+  onJumpImage: (target: ListeningScanImageTarget) => void
   onRecut: () => void
   onSave: () => void
+  onRequestDiscard: () => void
   onTop: () => void
 }) {
+  const imageGroups: Array<{ partCode: string; items: ListeningScanImageTarget[] }> = []
+  for (const item of imageTargets) {
+    const existing = imageGroups.find((group) => group.partCode === item.partCode)
+    if (existing) existing.items.push(item)
+    else imageGroups.push({ partCode: item.partCode, items: [item] })
+  }
+
   return (
-    <nav
+    <aside
       ref={dockRef}
-      className="sticky top-[4.5rem] z-20 flex flex-row flex-wrap items-center gap-1.5 rounded-2xl border border-gold/40 bg-cream/95 p-2 shadow-[0_12px_32px_rgba(30,51,60,0.14)] backdrop-blur-md md:fixed md:top-[var(--dock-top)] md:left-[var(--dock-left)] md:w-[var(--dock-width)] md:max-h-[calc(100vh-6.5rem)] md:flex-col md:flex-nowrap md:items-stretch md:overflow-y-auto"
+      className="sticky top-[4.5rem] z-20 flex flex-col gap-2 md:fixed md:top-[var(--dock-top)] md:left-[var(--dock-left)] md:w-[var(--dock-width)] md:max-h-[calc(100vh-5.5rem)] md:gap-2.5"
       style={{ '--dock-top': `${pos.top}px`, '--dock-left': `${pos.left}px`, '--dock-width': `${pos.width}px` } as CSSProperties}
-      aria-label="Đến từng part"
     >
-      <p className="w-full px-1 pb-0.5 text-[13px] font-semibold tracking-[0.06em] text-gold-deep uppercase md:pb-1">Đến part</p>
-      {parts.map((code) => (
-        <button
-          key={code}
-          type="button"
-          aria-current={active === code ? 'true' : undefined}
-          className={cn(
-            'min-h-10 rounded-xl px-2.5 py-1.5 text-left text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50 sm:text-sm',
-            active === code ? 'bg-button text-button-ink' : 'text-ink-soft hover:bg-teal-soft',
-          )}
-          onClick={() => onJump(code)}
-        >
-          {shortPart(code)}
-        </button>
-      ))}
-      {stale ? (
-        <Button type="button" variant="paper" className="mt-0 w-auto px-3 py-1.5 text-xs sm:text-sm md:mt-1 md:w-full" loading={busy} onClick={onRecut}>
-          {busy ? 'Đang cắt…' : 'Cắt lại ảnh'}
+      <nav
+        className="flex shrink-0 flex-row flex-wrap items-center gap-1.5 rounded-2xl border border-gold/40 bg-cream/95 p-2 shadow-[0_12px_32px_rgba(30,51,60,0.14)] backdrop-blur-md md:flex-col md:flex-nowrap md:items-stretch"
+        aria-label="Đến từng part"
+      >
+        <p className="w-full px-1 pb-0.5 text-[13px] font-semibold tracking-[0.06em] text-gold-deep uppercase md:pb-1">Đến part</p>
+        {parts.map((code) => (
+          <button
+            key={code}
+            type="button"
+            aria-current={active === code ? 'true' : undefined}
+            className={cn(
+              'min-h-10 rounded-xl px-2.5 py-1.5 text-left text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50 sm:text-sm',
+              active === code ? 'bg-button text-button-ink' : 'text-ink-soft hover:bg-teal-soft',
+            )}
+            onClick={() => onJump(code)}
+          >
+            {shortPart(code)}
+          </button>
+        ))}
+        {stale ? (
+          <Button type="button" variant="paper" className="mt-0 w-auto px-3 py-1.5 text-xs sm:text-sm md:mt-1 md:w-full" loading={busy} onClick={onRecut}>
+            {busy ? 'Đang cắt…' : 'Cắt lại ảnh'}
+          </Button>
+        ) : null}
+        <Button type="button" className="mt-0 w-auto px-3 py-1.5 text-xs sm:text-sm md:mt-1 md:w-full" loading={busy} disabled={!canSave} onClick={onSave}>
+          {busy ? 'Đang lưu…' : 'Lưu nhanh'}
         </Button>
-      ) : null}
-      <Button type="button" className="mt-0 w-auto px-3 py-1.5 text-xs sm:text-sm md:mt-1 md:w-full" loading={busy} disabled={!canSave} onClick={onSave}>
-        {busy ? 'Đang lưu…' : 'Lưu nhanh'}
-      </Button>
-      {showTop ? (
         <button
           type="button"
-          className="min-h-10 rounded-xl px-2.5 py-1.5 text-left text-xs font-semibold text-ink-soft hover:bg-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50 sm:text-sm"
-          onClick={onTop}
+          disabled={busy}
+          onClick={onRequestDiscard}
+          className="inline-flex min-h-9 w-auto items-center justify-center rounded-full border border-danger/35 bg-danger-soft px-3 py-1.5 text-xs font-semibold text-danger transition hover:bg-danger-fill hover:text-white active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger/45 disabled:pointer-events-none disabled:opacity-50 sm:text-sm md:w-full"
         >
-          Lên đầu
+          Hủy Đề
         </button>
-      ) : null}
-    </nav>
+        {showTop ? (
+          <button
+            type="button"
+            className="min-h-10 rounded-xl px-2.5 py-1.5 text-left text-xs font-semibold text-ink-soft hover:bg-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50 sm:text-sm"
+            onClick={onTop}
+          >
+            Lên đầu
+          </button>
+        ) : null}
+      </nav>
+
+      <nav
+        className="ux-scroll flex min-h-0 flex-1 flex-row items-center gap-1.5 overflow-x-auto rounded-2xl border border-gold/40 bg-cream/95 p-2 shadow-[0_12px_32px_rgba(30,51,60,0.14)] backdrop-blur-md md:flex-col md:items-stretch md:overflow-x-visible md:overflow-y-auto"
+        aria-label="Truy vấn nhanh phần có hình ảnh"
+      >
+        <div className="flex shrink-0 items-center justify-between gap-1 px-1 pb-0.5 md:w-full md:pb-1">
+          <p className="text-[13px] font-semibold tracking-[0.06em] text-gold-deep uppercase">Chỉnh ảnh</p>
+          <span className="rounded-full bg-paper-2 px-1.5 py-0.5 text-[11px] font-bold tabular-nums text-ink-soft">
+            {imageTargets.length}
+          </span>
+        </div>
+        {imageTargets.length === 0 ? (
+          <p className="px-1 py-0.5 text-xs text-ink-soft">Chưa có khung ảnh</p>
+        ) : (
+          <>
+            <div className="flex shrink-0 items-center gap-1 md:hidden">
+              {imageTargets.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  title={item.title}
+                  aria-current={activeImage === item.anchorId ? 'true' : undefined}
+                  className={cn(
+                    'min-h-8 shrink-0 rounded-lg px-2 py-1 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50',
+                    activeImage === item.anchorId
+                      ? 'bg-button text-button-ink'
+                      : item.hasCrop
+                        ? 'bg-paper/80 text-ink-soft hover:bg-teal-soft'
+                        : 'border border-warn/40 bg-warn-soft text-warn hover:bg-warn/20',
+                  )}
+                  onClick={() => onJumpImage(item)}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+            <div className="hidden md:flex md:flex-col md:gap-2">
+              {imageGroups.map((group) => (
+                <div key={group.partCode} className="space-y-1">
+                  <p className="px-1 text-[11px] font-semibold tracking-wide text-ink-soft/75 uppercase">{shortPart(group.partCode)}</p>
+                  <div className="grid grid-cols-2 gap-1">
+                    {group.items.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        title={item.title}
+                        aria-current={activeImage === item.anchorId ? 'true' : undefined}
+                        className={cn(
+                          'min-h-8 rounded-lg px-2 py-1 text-center text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50',
+                          item.label.length > 8 ? 'col-span-2 truncate' : '',
+                          activeImage === item.anchorId
+                            ? 'bg-button text-button-ink'
+                            : item.hasCrop
+                              ? 'bg-paper/80 text-ink-soft hover:bg-teal-soft'
+                              : 'border border-warn/40 bg-warn-soft text-warn hover:bg-warn/20',
+                        )}
+                        onClick={() => onJumpImage(item)}
+                      >
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+      </nav>
+    </aside>
   )
 }
 
@@ -283,6 +386,7 @@ export function ListeningScanReview({
   audioName,
   onAudio,
   onCancel,
+  onDiscard,
   onRecut,
   onSave,
 }: {
@@ -293,6 +397,7 @@ export function ListeningScanReview({
   audioName?: string | null
   onAudio?: (file: File | null) => void
   onCancel: () => void
+  onDiscard?: () => void
   onRecut: (next: Draft) => Promise<Record<string, string> | null>
   onSave: (next: Draft) => void
 }) {
@@ -300,6 +405,8 @@ export function ListeningScanReview({
   const [shown, setShown] = useState(images)
   const [freshCrops, setFreshCrops] = useState(JSON.stringify(draft.crops))
   const [activePart, setActivePart] = useState<string | null>(null)
+  const [activeImage, setActiveImage] = useState<string | null>(null)
+  const [confirmDiscard, setConfirmDiscard] = useState(false)
   const [showTop, setShowTop] = useState(false)
   const [dockPos, setDockPos] = useState({ top: 72, left: 16, width: 148 })
   const reviewRef = useRef<HTMLDivElement>(null)
@@ -311,9 +418,15 @@ export function ListeningScanReview({
   const missingAnswer = form.questions.filter((question) => !question.answer).length
   const parts = partCodesOf(form)
   const partKey = parts.join('|')
+  const imageTargets = listeningScanImageTargets(form)
+  const imageKey = imageTargets.map((item) => `${item.anchorId}:${item.hasCrop ? 1 : 0}`).join('|')
 
   useEffect(() => {
     const codes = partKey.split('|').filter(Boolean)
+    const imageIds = imageKey
+      .split('|')
+      .filter(Boolean)
+      .map((entry) => entry.slice(0, entry.lastIndexOf(':')))
     function onScroll() {
       setShowTop(window.scrollY > DEEP_SCROLL_PX)
       let current = codes[0] ?? null
@@ -322,11 +435,24 @@ export function ListeningScanReview({
         if (node && node.getBoundingClientRect().top <= 120) current = code
       }
       setActivePart(current)
+
+      const threshold = Math.max(180, window.innerHeight * 0.45)
+      let matchedImage: string | null = null
+      for (const id of imageIds) {
+        const node = document.getElementById(id)
+        if (!node) continue
+        const rect = node.getBoundingClientRect()
+        if (rect.bottom >= 120 && rect.top <= threshold) {
+          matchedImage = id
+          break
+        }
+      }
+      setActiveImage(matchedImage)
     }
     onScroll()
     window.addEventListener('scroll', onScroll, { passive: true })
     return () => window.removeEventListener('scroll', onScroll)
-  }, [partKey])
+  }, [partKey, imageKey])
 
   useLayoutEffect(() => {
     const pinTop = 72
@@ -350,11 +476,17 @@ export function ListeningScanReview({
       window.removeEventListener('scroll', place)
       window.removeEventListener('resize', place)
     }
-  }, [partKey, showTop, stale])
+  }, [partKey, imageKey, showTop, stale])
 
   function jump(code: string) {
     document.getElementById(partAnchorId(code))?.scrollIntoView({ behavior: 'smooth', block: 'start' })
     setActivePart(code)
+  }
+
+  function jumpImage(item: ListeningScanImageTarget) {
+    document.getElementById(item.anchorId)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    setActivePart(item.partCode)
+    setActiveImage(item.anchorId)
   }
 
   function patchCrop(file: string, next: Draft['crops'][number]) {
@@ -429,7 +561,9 @@ export function ListeningScanReview({
       <div className="min-w-0 space-y-4">
         <ReviewDock
           parts={parts}
+          imageTargets={imageTargets}
           active={activePart}
+          activeImage={activeImage}
           busy={busy}
           canSave={problems.length === 0 && !stale}
           stale={stale}
@@ -437,8 +571,10 @@ export function ListeningScanReview({
           pos={dockPos}
           dockRef={dockRef}
           onJump={jump}
+          onJumpImage={jumpImage}
           onRecut={() => void recut()}
           onSave={() => onSave(form)}
+          onRequestDiscard={() => setConfirmDiscard(true)}
           onTop={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
         />
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -509,7 +645,7 @@ export function ListeningScanReview({
             {groups.map(({ group, groupIndex }) => {
               const crop = group.imageFile ? form.crops.find((item) => item.file === group.imageFile) : undefined
               return (
-                <Card key={group.key} className="p-5">
+                <Card key={group.key} id={scanGroupAnchorId(group.partCode, group.key)} className="scroll-mt-24 p-5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-sm font-semibold">Nhóm {group.key}</p>
                     {!crop ? (
@@ -544,7 +680,7 @@ export function ListeningScanReview({
               const groupImageFile = question.groupKey ? form.groups.find((g) => g.key === question.groupKey)?.imageFile : undefined
               const crop = question.imageFile && question.imageFile !== groupImageFile ? form.crops.find((item) => item.file === question.imageFile) : undefined
               return (
-                <Card key={`${question.partCode}-${question.number}`} className="p-5">
+                <Card key={`${question.partCode}-${question.number}`} id={scanQuestionAnchorId(question.partCode, question.number)} className="scroll-mt-24 p-5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-sm text-ink-soft">
                       {shortPart(question.partCode)} • Câu {question.number}
@@ -603,6 +739,28 @@ export function ListeningScanReview({
         </Button>
       </div>
       </div>
+      {confirmDiscard ? (
+        <Modal title="Hủy lần tạo đề này?" onClose={() => setConfirmDiscard(false)}>
+          <p className="text-sm text-ink-soft">
+            Mọi chỉnh sửa chưa lưu của đề <span className="font-semibold">{form.title || form.code}</span> sẽ bị bỏ.
+          </p>
+          <div className="mt-5 flex justify-end gap-2">
+            <Button type="button" variant="paper" onClick={() => setConfirmDiscard(false)}>
+              Giữ lại
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              onClick={() => {
+                setConfirmDiscard(false)
+                ;(onDiscard ?? onCancel)()
+              }}
+            >
+              Hủy Đề
+            </Button>
+          </div>
+        </Modal>
+      ) : null}
     </div>
   )
 }

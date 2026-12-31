@@ -1,5 +1,6 @@
 import { Button } from '@/components/ui/Button'
 import { FilePick } from '@/components/ui/FilePick'
+import { Modal } from '@/components/ui/Modal'
 import { Card, Input } from '@/components/ui/Primitives'
 import { partName } from '@/features/exams/exams.queries'
 import { cn } from '@/lib/cn'
@@ -50,6 +51,7 @@ function ReviewDock({
   dockRef,
   onJump,
   onSave,
+  onRequestDiscard,
   onTop,
 }: {
   parts: string[]
@@ -61,6 +63,7 @@ function ReviewDock({
   dockRef: RefObject<HTMLElement | null>
   onJump: (code: string) => void
   onSave: () => void
+  onRequestDiscard: () => void
   onTop: () => void
 }) {
   return (
@@ -88,6 +91,14 @@ function ReviewDock({
       <Button type="button" className="mt-0 w-auto px-3 py-1.5 text-xs sm:text-sm md:mt-1 md:w-full" loading={busy} disabled={!canSave} onClick={onSave}>
         {busy ? 'Đang lưu…' : 'Lưu nhanh'}
       </Button>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={onRequestDiscard}
+        className="inline-flex min-h-9 w-auto items-center justify-center rounded-full border border-danger/35 bg-danger-soft px-3 py-1.5 text-xs font-semibold text-danger transition hover:bg-danger-fill hover:text-white active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger/45 disabled:pointer-events-none disabled:opacity-50 sm:text-sm md:w-full"
+      >
+        Hủy Đề
+      </button>
       {showTop ? (
         <button
           type="button"
@@ -107,6 +118,7 @@ export function ImportReview({
   audioName,
   onAudio,
   onCancel,
+  onDiscard,
   onSave,
 }: {
   draft: Draft
@@ -114,10 +126,12 @@ export function ImportReview({
   audioName?: string | null
   onAudio?: (file: File | null) => void
   onCancel: () => void
+  onDiscard?: () => void
   onSave: (next: Draft) => void
 }) {
   const [form, setForm] = useState<Draft>(draft)
   const [activePart, setActivePart] = useState<string | null>(null)
+  const [confirmDiscard, setConfirmDiscard] = useState(false)
   const [showTop, setShowTop] = useState(false)
   const [dockPos, setDockPos] = useState({ top: 72, left: 16, width: 148 })
   const reviewRef = useRef<HTMLDivElement>(null)
@@ -191,6 +205,7 @@ export function ImportReview({
           dockRef={dockRef}
           onJump={jump}
           onSave={() => onSave(form)}
+          onRequestDiscard={() => setConfirmDiscard(true)}
           onTop={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
         />
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -356,6 +371,28 @@ export function ImportReview({
         </Button>
       </div>
       </div>
+      {confirmDiscard ? (
+        <Modal title="Hủy lần tạo đề này?" onClose={() => setConfirmDiscard(false)}>
+          <p className="text-sm text-ink-soft">
+            Mọi chỉnh sửa chưa lưu của đề <span className="font-semibold">{form.title || form.code}</span> sẽ bị bỏ.
+          </p>
+          <div className="mt-5 flex justify-end gap-2">
+            <Button type="button" variant="paper" onClick={() => setConfirmDiscard(false)}>
+              Giữ lại
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              onClick={() => {
+                setConfirmDiscard(false)
+                ;(onDiscard ?? onCancel)()
+              }}
+            >
+              Hủy Đề
+            </Button>
+          </div>
+        </Modal>
+      ) : null}
     </div>
   )
 }

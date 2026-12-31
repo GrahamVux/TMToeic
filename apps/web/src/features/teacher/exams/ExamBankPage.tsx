@@ -1,22 +1,19 @@
 import { useAuth } from '@/app/AuthContext'
 import { useImportAuthoredExam } from '@/features/assignments/assignments.queries'
-import { Button, buttonClasses } from '@/components/ui/Button'
+import { Button } from '@/components/ui/Button'
 import { CornerNotice, flashError, flashNotice, type CornerNoticeState } from '@/components/ui/CornerNotice'
 import { FilePick } from '@/components/ui/FilePick'
-import { InlineLoading } from '@/components/ui/LoadingScreen'
-import { Modal } from '@/components/ui/Modal'
-import { Badge, Card, Input } from '@/components/ui/Primitives'
-import { QueryErrorRedirect } from '@/features/errors/ErrorPages'
-import { packListeningScan, partName, useArchiveExam, useDeleteExam, useExams, useImportListeningScan, usePreviewListeningScan, usePublishExam, useUploadExamAudio } from '@/features/exams/exams.queries'
+import { Card, Input } from '@/components/ui/Primitives'
+import { packListeningScan, partName, useImportListeningScan, usePreviewListeningScan, useUploadExamAudio } from '@/features/exams/exams.queries'
 import { ApiError } from '@/lib/api'
-import { ERROR_CODES, EXAM_STATUS_LABEL, mergeListeningScans, OPTION_KEYS, PART_SEED, type ExamStatus, type ExamSummaryDto, type ImportAuthoredExamInput, type ListeningScanInput, type Skill } from '@toeic/shared'
+import { mergeListeningScans, OPTION_KEYS, PART_SEED, type ImportAuthoredExamInput, type ListeningScanInput, type Skill } from '@toeic/shared'
 import { ExamBundlePanel } from './ExamBundlePanel'
+import { ExamShelfSection } from './ExamShelfSection'
 import { ImportReview } from './ImportReview'
 import { ListeningScanReview } from './ListeningScanReview'
 import { parseExamJsonInput } from './listening-scan.utils'
 import { FileUp } from 'lucide-react'
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
 
 const MAX_AUDIO_BYTES = 80 * 1024 * 1024
 
@@ -39,7 +36,7 @@ export function ExamBankPage() {
         </button>
       </div>
       <AuthoredImport key={skill} skill={skill} />
-      <ExamList />
+      <ExamShelfSection />
     </div>
   )
 }
@@ -260,6 +257,18 @@ function AuthoredImport({ skill }: { skill: Skill }) {
     }
   }
 
+  function discardImport() {
+    setScanReview(null)
+    setScan(null)
+    setScanPdf(null)
+    setPreview(null)
+    setAudio(null)
+    setPastedJson('')
+    setMergePaste('')
+    setNotice(null)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
   if (scanReview && scanPdf) {
     return (
       <>
@@ -272,6 +281,7 @@ function AuthoredImport({ skill }: { skill: Skill }) {
           audioName={audio?.name ?? null}
           onAudio={(file) => setAudio(file)}
           onCancel={() => setScanReview(null)}
+          onDiscard={discardImport}
           onRecut={recutScan}
           onSave={(next) => void saveScan(next)}
         />
@@ -289,6 +299,7 @@ function AuthoredImport({ skill }: { skill: Skill }) {
           audioName={skill === 'LISTENING' ? audio?.name ?? null : undefined}
           onAudio={skill === 'LISTENING' ? (file) => setAudio(file) : undefined}
           onCancel={() => setPreview(null)}
+          onDiscard={discardImport}
           onSave={(next) => void savePreview(next)}
         />
       </>
@@ -497,210 +508,6 @@ function AuthoredImport({ skill }: { skill: Skill }) {
         </Card>
       ) : null}
 
-      <CornerNotice notice={notice} />
-    </div>
-  )
-}
-
-const STATUS_TONE: Record<ExamStatus, 'olive' | 'warn' | 'paper' | 'danger' | 'teal'> = {
-  DRAFT: 'paper',
-  PROCESSING: 'teal',
-  PENDING_REVIEW: 'warn',
-  PUBLISHED: 'olive',
-  ARCHIVED: 'paper',
-  REJECTED: 'danger',
-}
-
-function ExamList() {
-  const exams = useExams()
-  const publish = usePublishExam()
-  const archive = useArchiveExam()
-  const remove = useDeleteExam()
-  const [actingId, setActingId] = useState<string | null>(null)
-  const [pendingDelete, setPendingDelete] = useState<ExamSummaryDto | null>(null)
-  const [notice, setNotice] = useState<CornerNoticeState | null>(null)
-  const error = publish.error ?? archive.error
-  const problems = error instanceof ApiError ? ((error.details as { problems?: string[] } | undefined)?.problems ?? []) : []
-
-  if (exams.error) return <QueryErrorRedirect error={exams.error} />
-
-  return (
-    <section>
-      <h2 className="serif text-2xl">Kho đề ({exams.data?.length ?? 0})</h2>
-      {error ? (
-        <div className="mt-3 rounded-xl border border-danger/25 bg-danger-soft p-3 text-sm text-danger" role="alert">
-          <p>{error instanceof ApiError && error.code === ERROR_CODES.EXAM_NOT_READY ? 'Đề chưa sẵn sàng để xuất bản.' : 'Thao tác thất bại.'}</p>
-          {problems.length > 0 ? (
-            <ul className="mt-1 list-disc pl-5">
-              {problems.slice(0, 8).map((p) => (
-                <li key={p}>{p}</li>
-              ))}
-            </ul>
-          ) : null}
-        </div>
-      ) : null}
-      {exams.isPending ? (
-        <div className="mt-3 space-y-3">
-          <InlineLoading size="xs" message="Đang tải kho đề…" />
-          <div className="grid gap-3 animate-pulse" aria-busy="true" aria-label="Đang tải kho đề">
-            <div className="h-32 rounded-2xl bg-paper-2" />
-            <div className="h-32 rounded-2xl bg-paper-2" />
-          </div>
-        </div>
-      ) : null}
-      {!exams.isPending && (exams.data?.length ?? 0) === 0 ? (
-        <Card className="mt-3 p-6 text-center text-sm text-ink-soft">
-          Chưa có đề nào trong ngân hàng. Hãy import hoặc soạn nhanh ở phía trên.
-        </Card>
-      ) : null}
-      <div className="mt-3 grid gap-3">
-        {exams.data?.map((exam) => (
-          <Card key={exam.id} className="p-5">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge tone={STATUS_TONE[exam.status]}>{EXAM_STATUS_LABEL[exam.status]}</Badge>
-                  {exam.parts.some((p) => p.skill === 'LISTENING') && exam.hasAudio ? <Badge tone="teal">Có file nghe</Badge> : null}
-                </div>
-                <h3 className="mt-2 font-semibold">{exam.title}</h3>
-                <p className="text-sm text-ink-soft">
-                  {exam.code} • {Math.round(exam.durationSeconds / 60)} phút • {exam.totalQuestions} câu
-                </p>
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {exam.parts.map((p) => (
-                    <span key={p.code} className="rounded-full bg-paper-2 px-2.5 py-1 text-[13px] font-semibold text-ink-soft">
-                      {partName(p.code).split(' — ')[0]} · {p.questionCount} câu
-                    </span>
-                  ))}
-                </div>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {exam.status === 'PUBLISHED' ? (
-                  <Link to={`/admin/assignments?examId=${exam.id}`} className={buttonClasses('gold')}>
-                    Giao bài từ part
-                  </Link>
-                ) : null}
-                {exam.status === 'DRAFT' || exam.status === 'PENDING_REVIEW' || exam.status === 'REJECTED' || exam.status === 'ARCHIVED' ? (
-                  <Button
-                    loading={actingId === exam.id && publish.isPending}
-                    disabled={publish.isPending}
-                    onClick={() => {
-                      setActingId(exam.id)
-                      void publish.mutateAsync(exam.id).finally(() => setActingId(null))
-                    }}
-                  >
-                    {actingId === exam.id && publish.isPending ? 'Đang xuất bản…' : 'Xuất bản'}
-                  </Button>
-                ) : null}
-                {exam.status === 'PUBLISHED' ? (
-                  <Button
-                    variant="paper"
-                    loading={actingId === exam.id && archive.isPending}
-                    disabled={archive.isPending}
-                    onClick={() => {
-                      setActingId(exam.id)
-                      void archive.mutateAsync(exam.id).finally(() => setActingId(null))
-                    }}
-                  >
-                    {actingId === exam.id && archive.isPending ? 'Đang lưu trữ…' : 'Lưu trữ'}
-                  </Button>
-                ) : null}
-                <Button variant="danger" disabled={remove.isPending} onClick={() => setPendingDelete(exam)}>
-                  Xóa hẳn
-                </Button>
-              </div>
-            </div>
-            <ListeningAudioControl exam={exam} />
-          </Card>
-        ))}
-      </div>
-      <CornerNotice notice={notice} />
-      {pendingDelete ? (
-        <Modal title="Xóa hẳn đề này?" onClose={() => (remove.isPending ? undefined : setPendingDelete(null))}>
-          <p className="text-sm text-ink-soft">
-            Đề <span className="font-semibold">{pendingDelete.title}</span> sẽ biến khỏi hệ thống, cùng bài đã giao từ đề này và kết quả làm bài của học sinh. Không khôi phục được.
-          </p>
-          <div className="mt-5 flex justify-end gap-2">
-            <Button variant="paper" disabled={remove.isPending} onClick={() => setPendingDelete(null)}>
-              Hủy
-            </Button>
-            <Button
-              variant="danger"
-              loading={remove.isPending}
-              onClick={() => {
-                const target = pendingDelete
-                void remove.mutateAsync(target.id).then(
-                  () => {
-                    setPendingDelete(null)
-                    setNotice(flashNotice(`Đã xóa đề “${target.title}”.`))
-                  },
-                  (e: unknown) => {
-                    setPendingDelete(null)
-                    setNotice(flashError(e instanceof ApiError ? e.message : 'Không xóa được đề.'))
-                  },
-                )
-              }}
-            >
-              {remove.isPending ? 'Đang xóa…' : 'Xóa hẳn'}
-            </Button>
-          </div>
-        </Modal>
-      ) : null}
-    </section>
-  )
-}
-
-function ListeningAudioControl({ exam }: { exam: ExamSummaryDto }) {
-  const upload = useUploadExamAudio()
-  const listening = exam.parts.filter((p) => p.skill === 'LISTENING')
-  const [partCode, setPartCode] = useState('')
-  const [notice, setNotice] = useState<CornerNoticeState | null>(null)
-  if (listening.length === 0) return null
-
-  async function onFile(file: File) {
-    setNotice(null)
-    if (file.size > MAX_AUDIO_BYTES) {
-      setNotice(flashError('File nghe quá lớn (tối đa 80MB).'))
-      return
-    }
-    try {
-      await upload.mutateAsync({ examId: exam.id, file, partCode: partCode || undefined })
-      setNotice(flashNotice(partCode ? `Đã gắn file nghe cho ${partName(partCode).split(' — ')[0]}.` : 'Đã gắn file nghe cho cả phần Listening.'))
-    } catch (e) {
-      setNotice(flashError(e instanceof ApiError ? e.message : e instanceof Error ? e.message : 'Không tải được file nghe.'))
-    }
-  }
-
-  return (
-    <div className="mt-4 border-t border-ink/8 pt-3">
-      <p className="text-xs text-ink-soft">
-        Gắn file cho cả phần nghe khi bài làm gồm mọi part Listening. Gắn theo từng part khi giao bài một part.
-      </p>
-      <div className="mt-2 flex flex-wrap items-center gap-2">
-        <select
-          className="h-10 rounded-xl border border-ink/12 bg-cream px-3 text-sm outline-none focus:border-button focus:ring-2 focus:ring-button/30"
-          value={partCode}
-          aria-label="Chỗ gắn file nghe"
-          onChange={(e) => setPartCode(e.target.value)}
-        >
-          <option value="">Cả phần nghe</option>
-          {listening.map((p) => (
-            <option key={p.code} value={p.code}>
-              {partName(p.code).split(' — ')[0]}
-            </option>
-          ))}
-        </select>
-        <FilePick
-          label={upload.isPending ? 'Đang tải file nghe…' : exam.hasAudio ? 'Đổi file nghe' : 'Thêm file nghe'}
-          accept="audio/mpeg,audio/mp4,audio/wav,audio/x-m4a,.mp3,.m4a,.wav"
-          disabled={upload.isPending}
-          loading={upload.isPending}
-          onFiles={(files) => {
-            const file = files[0]
-            if (file) void onFile(file)
-          }}
-        />
-      </div>
       <CornerNotice notice={notice} />
     </div>
   )

@@ -581,7 +581,7 @@ export const listExamsQuerySchema = z.object({
 })
 
 // ------------------------------------------------------------------ DTOs
-export type ExamPartDto = { code: string; name: string; skill: Skill; questionStart: number; questionEnd: number; questionCount: number }
+export type ExamPartDto = { code: string; name: string; skill: Skill; questionStart: number; questionEnd: number; questionCount: number; hasAudio?: boolean }
 
 export type ExamSummaryDto = {
   id: string
@@ -595,7 +595,38 @@ export type ExamSummaryDto = {
   parts: ExamPartDto[]
   /** True when any Listening audio is attached (full-length or per part). */
   hasAudio: boolean
+  /** True when a full-length Listening audio is attached at the exam level. */
+  hasFullAudio?: boolean
   publishedAt: string | null
+}
+
+export type ExamContentOptionDto = { key: string; text: string; correct: boolean }
+export type ExamContentGroupDto = {
+  id: string
+  key: string
+  partCode: string
+  instructions: string | null
+  imageAssetId: string | null
+  imageUrl?: string | null
+  passages: PassageDto[]
+}
+export type ExamContentQuestionDto = {
+  id: string
+  number: number
+  partCode: string
+  groupId: string | null
+  type: string | null
+  prompt: string
+  explanation: string | null
+  imageAssetId: string | null
+  imageUrl?: string | null
+  acceptedAnswers?: string[] | null
+  options: ExamContentOptionDto[]
+}
+export type ExamContentDto = {
+  exam: ExamSummaryDto
+  groups: ExamContentGroupDto[]
+  questions: ExamContentQuestionDto[]
 }
 
 /**
