@@ -4,12 +4,18 @@ import { CornerNotice, flashNotice, type CornerNoticeState } from '@/components/
 import { FilePick } from '@/components/ui/FilePick'
 import { Card, Input } from '@/components/ui/Primitives'
 import { useCreateFillAssignment } from '@/features/assignments/assignments.queries'
+import { useClasses } from '@/features/teacher/users/users.queries'
 import { ApiError } from '@/lib/api'
 import { countBlanks, createFillAssignmentSchema } from '@toeic/shared'
 import { useState } from 'react'
+import { AssignmentRecipientsPicker } from './AssignmentRecipientsPicker'
+import {
+  toRecipientPayload,
+  validateRecipients,
+  type AssignmentRecipientsValue,
+} from './assignment-recipients'
 
 type Item = { prompt: string; answers: string[]; explanation: string }
-type RosterUser = { id: string; fullName: string; studentCode: string | null }
 
 function toLocalInput(d: Date) {
   const pad = (n: number) => String(n).padStart(2, '0')
@@ -21,14 +27,14 @@ function withPrompt(item: Item, prompt: string): Item {
   return { prompt, answers: Array.from({ length: blanks }, (_, index) => item.answers[index] ?? ''), explanation: item.explanation }
 }
 
-export function FillAssignForm({ roster }: { roster: RosterUser[] }) {
+export function FillAssignForm({ onAssigned }: { onAssigned?: () => void }) {
   const create = useCreateFillAssignment()
+  const classesQuery = useClasses()
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [minutes, setMinutes] = useState(15)
   const [dueAt, setDueAt] = useState(() => toLocalInput(new Date(Date.now() + 3 * 86_400_000)))
-  const [allStudents, setAllStudents] = useState(true)
-  const [picked, setPicked] = useState<string[]>([])
+  const [recipients, setRecipients] = useState<AssignmentRecipientsValue>({ mode: 'classes', classIds: [], studentIds: [] })
   const [items, setItems] = useState<Item[]>([{ prompt: '', answers: [], explanation: '' }])
   const [formError, setFormError] = useState<string | null>(null)
   const [notice, setNotice] = useState<CornerNoticeState | null>(null)
@@ -87,8 +93,9 @@ export function FillAssignForm({ roster }: { roster: RosterUser[] }) {
       setFormError('Điền đáp án cho mọi chỗ trống.')
       return
     }
-    if (!allStudents && picked.length === 0) {
-      setFormError('Chọn ít nhất một học viên.')
+    const recipientError = validateRecipients(recipients, classesQuery.data ?? [])
+    if (recipientError) {
+      setFormError(recipientError)
       return
     }
     try {
@@ -97,7 +104,7 @@ export function FillAssignForm({ roster }: { roster: RosterUser[] }) {
         description: description.trim() || undefined,
         durationSeconds: Math.max(60, minutes * 60),
         dueAt: new Date(dueAt).toISOString(),
-        studentIds: allStudents ? undefined : picked,
+        ...toRecipientPayload(recipients),
         publish: true,
         items: items.map((item) => ({
           prompt: item.prompt.trim(),
@@ -109,6 +116,7 @@ export function FillAssignForm({ roster }: { roster: RosterUser[] }) {
       setDescription('')
       setItems([{ prompt: '', answers: [], explanation: '' }])
       setNotice(flashNotice('Đã giao bài điền từ thành công. Có thể lưu vào bộ đề ở danh sách bên dưới.'))
+      onAssigned?.()
     } catch (e) {
       setFormError(e instanceof ApiError ? e.message : 'Không giao được bài điền từ.')
     }
@@ -198,20 +206,7 @@ export function FillAssignForm({ roster }: { roster: RosterUser[] }) {
       </Button>
       <p className="mt-3 text-sm text-ink-soft">{blankTotal} chỗ trống</p>
 
-      <label className="mt-4 flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={allStudents} onChange={(e) => setAllStudents(e.target.checked)} />
-        Giao cả lớp (học viên đang hoạt động)
-      </label>
-      {!allStudents ? (
-        <div className="mt-3 max-h-48 space-y-1 overflow-y-auto rounded-xl border border-gold/30 p-2">
-          {roster.map((u) => (
-            <label key={u.id} className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-paper">
-              <input type="checkbox" checked={picked.includes(u.id)} onChange={(e) => setPicked((prev) => (e.target.checked ? [...prev, u.id] : prev.filter((id) => id !== u.id)))} />
-              {u.fullName} <span className="text-ink-soft">{u.studentCode}</span>
-            </label>
-          ))}
-        </div>
-      ) : null}
+      <AssignmentRecipientsPicker value={recipients} onChange={setRecipients} classes={classesQuery.data} />
       {formError ? <p className="mt-3 rounded-xl border border-danger/25 bg-danger-soft px-3 py-2 text-sm text-danger" role="alert">{formError}</p> : null}
       <CornerNotice notice={notice} />
       <Button className="mt-4 w-full" loading={create.isPending} onClick={() => void submit()}>

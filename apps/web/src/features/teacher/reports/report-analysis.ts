@@ -1,8 +1,27 @@
-import type { ExamPartQuestionStatDto, ExamPartStudentStatDto } from '@toeic/shared'
+import type {
+  ExamPartQuestionStatDto,
+  ExamPartStudentStatDto,
+  ExamReportItemDto,
+  InactiveStudentDto,
+  SupportReason,
+} from '@toeic/shared'
 
 export type QuestionLevelFilter = 'all' | 'weak' | 'mid' | 'good' | 'hasBlank'
 export type QuestionSortOption = 'accuracy-asc' | 'number-asc' | 'number-desc' | 'blank-desc' | 'time-desc'
 export type StudentSortOption = 'accuracy-asc' | 'accuracy-desc' | 'name-asc' | 'attempts-desc' | 'score-desc'
+export type ExamActivityFilter = 'all' | 'withAttempts' | 'noAttempts' | 'archived'
+export type ExamReportSortOption = 'attempts-desc' | 'latest-desc' | 'accuracy-asc' | 'score-asc' | 'title-asc'
+export type SupportReasonFilter = 'ALL' | SupportReason
+
+export function isWeakAccuracy(accuracy: number | null | undefined): boolean {
+  return accuracy !== null && accuracy !== undefined && accuracy < 60
+}
+
+export function shortPartLabel(partCode: string): string {
+  const match = /^PART_(\d+)$/i.exec(partCode)
+  if (match) return `P${match[1]}`
+  return partCode.replace(/^PART_/i, 'P').replace('_', ' ')
+}
 
 function compareNullableAsc(a: number | null, b: number | null): number {
   if (a === null && b === null) return 0
@@ -86,5 +105,69 @@ export function filterAndSortStudents<T extends ExamPartStudentStatDto & { bestS
       default:
         return compareNullableAsc(a.accuracy, b.accuracy) || a.fullName.localeCompare(b.fullName, 'vi')
     }
+  })
+}
+
+function timestampMs(iso: string | null): number | null {
+  if (!iso) return null
+  const ms = Date.parse(iso)
+  return Number.isNaN(ms) ? null : ms
+}
+
+export function filterAndSortExams<T extends ExamReportItemDto>(
+  exams: readonly T[],
+  opts: { query: string; activity: ExamActivityFilter; sort: ExamReportSortOption },
+): T[] {
+  const needle = opts.query.trim().toLowerCase()
+  const filtered = exams.filter((exam) => {
+    if (opts.activity === 'withAttempts' && exam.attempts <= 0) return false
+    if (opts.activity === 'noAttempts' && exam.attempts > 0) return false
+    if (opts.activity === 'archived' && exam.status !== 'ARCHIVED') return false
+    if (needle) {
+      const matchTitle = exam.title.toLowerCase().includes(needle)
+      const matchCode = exam.code.toLowerCase().includes(needle)
+      if (!matchTitle && !matchCode) return false
+    }
+    return true
+  })
+
+  return [...filtered].sort((a, b) => {
+    switch (opts.sort) {
+      case 'latest-desc':
+        return (
+          compareNullableDesc(timestampMs(a.lastSubmittedAt), timestampMs(b.lastSubmittedAt)) ||
+          b.attempts - a.attempts ||
+          a.title.localeCompare(b.title, 'vi')
+        )
+      case 'accuracy-asc':
+        return compareNullableAsc(a.accuracy, b.accuracy) || b.attempts - a.attempts || a.title.localeCompare(b.title, 'vi')
+      case 'score-asc':
+        return (
+          compareNullableAsc(a.averageScore, b.averageScore) ||
+          b.attempts - a.attempts ||
+          a.title.localeCompare(b.title, 'vi')
+        )
+      case 'title-asc':
+        return a.title.localeCompare(b.title, 'vi')
+      case 'attempts-desc':
+      default:
+        return b.attempts - a.attempts || a.title.localeCompare(b.title, 'vi')
+    }
+  })
+}
+
+export function filterSupportStudents<T extends InactiveStudentDto>(
+  students: readonly T[],
+  opts: { query: string; reason: SupportReasonFilter },
+): T[] {
+  const needle = opts.query.trim().toLowerCase()
+  return students.filter((s) => {
+    if (opts.reason !== 'ALL' && !s.reasons.includes(opts.reason)) return false
+    if (needle) {
+      const matchName = s.fullName.toLowerCase().includes(needle)
+      const matchCode = s.studentCode ? s.studentCode.toLowerCase().includes(needle) : false
+      if (!matchName && !matchCode) return false
+    }
+    return true
   })
 }
