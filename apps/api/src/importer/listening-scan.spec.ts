@@ -241,4 +241,125 @@ describe('Listening PDF page cuts', () => {
     expect(masked.data[mMid + 1]!).toBeGreaterThan(240)
     expect(masked.data[mMid + 2]!).toBeGreaterThan(240)
   })
+
+  it('decodes PDF 1.5+ /Type /XRef streams (with PNG Predictor 12 + /Prev) and /Type /ObjStm pages', async () => {
+    const img1 = await sharp({ create: { width: 40, height: 80, channels: 3, background: '#16a34a' } }).jpeg().toBuffer()
+    const img2 = await sharp({ create: { width: 40, height: 80, channels: 3, background: '#2563eb' } }).jpeg().toBuffer()
+
+    // Pack Catalog (1), Pages child (3), Page 1 (4), Page 2 (5), Resources 1 (6), Resources 2 (7) inside ObjStm (10)
+    const compressedObjs: Array<[number, string]> = [
+      [1, '<< /Type /Catalog /Pages 2 0 R >>'],
+      [3, '<< /Type /Pages /Parent 2 0 R /Count 2 /Kids [ 4 0 R 5 0 R ] >>'],
+      [4, '<< /Type /Page /Parent 3 0 R /MediaBox [0 0 40 80] /Resources 6 0 R >>'],
+      [5, '<< /Type /Page /Parent 3 0 R /MediaBox [0 0 40 80] /Rotate 180 /Resources 7 0 R >>'],
+      [6, '<< /XObject << /Im1 8 0 R >> >>'],
+      [7, '<< /XObject << /Im2 9 0 R >> >>'],
+    ]
+    let header = ''
+    let body = ''
+    for (const [id, text] of compressedObjs) {
+      header += `${id} ${body.length} `
+      body += `${text}\n`
+    }
+    const objStmRaw = Buffer.from(`${header}${body}`, 'latin1')
+    const objStmFirst = Buffer.byteLength(header, 'latin1')
+    const objStmCompressed = deflateSync(objStmRaw)
+
+    const chunks: Buffer[] = []
+    const offsets = new Map<number, number>()
+    const len = () => chunks.reduce((s, c) => s + c.length, 0)
+    const addObj = (id: number, content: Buffer | string) => {
+      offsets.set(id, len())
+      chunks.push(typeof content === 'string' ? Buffer.from(content, 'latin1') : content)
+    }
+
+    chunks.push(Buffer.from('%PDF-1.5\n'))
+    // Top-level JPEG XObjects (8, 9) and ObjStm (10)
+    addObj(8, Buffer.concat([
+      Buffer.from(`8 0 obj\n<< /Type /XObject /Subtype /Image /Width 40 /Height 80 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${img1.length} >>\nstream\n`),
+      img1,
+      Buffer.from('\nendstream\nendobj\n'),
+    ]))
+    addObj(9, Buffer.concat([
+      Buffer.from(`9 0 obj\n<< /Type /XObject /Subtype /Image /Width 40 /Height 80 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${img2.length} >>\nstream\n`),
+      img2,
+      Buffer.from('\nendstream\nendobj\n'),
+    ]))
+    addObj(10, Buffer.concat([
+      Buffer.from(`10 0 obj\n<< /Type /ObjStm /N ${compressedObjs.length} /First ${objStmFirst} /Filter /FlateDecode /Length ${objStmCompressed.length} >>\nstream\n`),
+      objStmCompressed,
+      Buffer.from('\nendstream\nendobj\n'),
+    ]))
+
+    // Base /Type /XRef stream (11) encoded with PNG Up predictor (Predictor 12, Columns 7, W [1 4 2])
+    const rows: Array<[number, number, number]> = [
+      [0, 0, 65535], // 0
+      [2, 10, 0],    // 1 (ObjStm 10, idx 0)
+      [1, 0, 0],     // 2 (placeholder overridden in incremental xref)
+      [2, 10, 1],    // 3
+      [2, 10, 2],    // 4
+      [2, 10, 3],    // 5
+      [2, 10, 4],    // 6
+      [2, 10, 5],    // 7
+      [1, offsets.get(8)!, 0],
+      [1, offsets.get(9)!, 0],
+      [1, offsets.get(10)!, 0],
+    ]
+    const rawTable = Buffer.alloc(rows.length * 7)
+    rows.forEach(([t, f2, f3], idx) => {
+      const off = idx * 7
+      rawTable[off] = t
+      rawTable.writeUInt32BE(f2, off + 1)
+      rawTable.writeUInt16BE(f3, off + 5)
+    })
+    const pngUp = Buffer.alloc(rows.length * 8)
+    for (let r = 0; r < rows.length; r++) {
+      pngUp[r * 8] = 2 // PNG Up filter
+      for (let c = 0; c < 7; c++) {
+        const up = r > 0 ? rawTable[(r - 1) * 7 + c]! : 0
+        pngUp[r * 8 + 1 + c] = (rawTable[r * 7 + c]! - up) & 255
+      }
+    }
+    const baseXrefStream = deflateSync(pngUp)
+    const prevXrefOffset = len()
+    addObj(11, Buffer.concat([
+      Buffer.from(`11 0 obj\n<< /Type /XRef /Size 12 /W [1 4 2] /DecodeParms << /Columns 7 /Predictor 12 >> /Filter /FlateDecode /Root 1 0 R /Length ${baseXrefStream.length} >>\nstream\n`),
+      baseXrefStream,
+      Buffer.from('\nendstream\nendobj\n'),
+    ]))
+
+    // Incremental update: root /Pages (2) + incremental /Type /XRef (12) pointing /Prev -> 11
+    addObj(2, '2 0 obj\n<< /Type /Pages /Count 2 /Kids [ 3 0 R ] >>\nendobj\n')
+    const incTable = Buffer.alloc(14)
+    incTable[0] = 1
+    incTable.writeUInt32BE(offsets.get(2)!, 1)
+    const incXrefOffset = len()
+    incTable[7] = 1
+    incTable.writeUInt32BE(incXrefOffset, 8)
+    const incXrefStream = deflateSync(incTable)
+    addObj(12, Buffer.concat([
+      Buffer.from(`12 0 obj\n<< /Type /XRef /Size 13 /Index [2 1 12 1] /W [1 4 2] /Filter /FlateDecode /Root 1 0 R /Prev ${prevXrefOffset} /Length ${incXrefStream.length} >>\nstream\n`),
+      incXrefStream,
+      Buffer.from('\nendstream\nendobj\n'),
+    ]))
+    chunks.push(Buffer.from(`startxref\n${incXrefOffset}\n%%EOF\n`))
+    const pdf = Buffer.concat(chunks)
+
+    const tree = extractPdfPageTree(pdf)
+    expect(tree.totalPages).toBe(2)
+    expect(tree.pages.map((p) => `${p.page}:${p.rotate}`)).toEqual(['1:0', '2:180'])
+
+    const previews = await previewListeningPages(pdf)
+    expect(previews).toHaveLength(2)
+
+    const images = await cutListeningScan(pdf, {
+      ...draft,
+      crops: [
+        { file: 'q001.jpg', page: 1, kind: 'photo', box: [0, 0, 1000, 1000] },
+        { file: 'q002.jpg', page: 2, kind: 'photo', box: [0, 0, 1000, 1000] },
+      ],
+    })
+    expect(images.get('q001.jpg')?.[0]).toBe(0xff)
+    expect(images.get('q002.jpg')?.[0]).toBe(0xff)
+  })
 })

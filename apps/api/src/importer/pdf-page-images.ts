@@ -25,19 +25,33 @@ type PaintedItem =
   | { kind: 'image'; image: NamedImage; box: PdfBox; turn: 0 | 90 | 180 | 270; flipY: boolean }
   | { kind: 'whiteRect'; box: PdfBox }
 
+type XrefEntry =
+  | { kind: 'offset'; offset: number }
+  | { kind: 'objstm'; stmId: number; index: number }
+
+type ParsedObjStm = { byId: Map<number, string>; byIndex: string[] }
+
+type PdfStore = {
+  pdf: Buffer
+  rootId: number
+  entries: Map<number, XrefEntry>
+  objStms: Map<number, ParsedObjStm>
+}
+
+type PdfObject = { dict: string; stream: Buffer | null; rawValue?: string }
+
 /**
  * Reads the page tree and returns each page's JPEG alongside the total PDF page count.
  * Page numbers always match the PDF viewer's 1-based index even when a cover/text page has no JPEG.
  */
 export function extractPdfPageTree(pdf: Buffer): PdfPageTree {
-  const xref = readXref(pdf)
-  const rootOffset = xref.objects.get(xref.rootId)
-  if (rootOffset === undefined) return { totalPages: 0, pages: [] }
-  const root = readObject(pdf, xref.objects, rootOffset)
+  const store = readXref(pdf)
+  if (!store.rootId) return { totalPages: 0, pages: [] }
+  const root = readObjectById(store, store.rootId)
   const pagesId = refId(root.dict, '/Pages')
   if (!pagesId) return { totalPages: 0, pages: [] }
   const state = { totalPages: 0, pages: [] as PdfPageImage[] }
-  walk(pdf, xref.objects, pagesId, state, 0, undefined, undefined, undefined)
+  walk(store, pagesId, state, 0, undefined, undefined, undefined)
   return state
 }
 
@@ -46,8 +60,7 @@ export function extractPdfPages(pdf: Buffer): PdfPageImage[] {
 }
 
 function walk(
-  pdf: Buffer,
-  objects: Map<number, number>,
+  store: PdfStore,
   id: number,
   state: PdfPageTree,
   inheritedRotate: 0 | 90 | 180 | 270,
@@ -55,9 +68,8 @@ function walk(
   inheritedMediaBox: PdfBox | undefined,
   inheritedCropBox: PdfBox | undefined,
 ) {
-  const offset = objects.get(id)
-  if (offset === undefined) return
-  const obj = readObject(pdf, objects, offset)
+  const obj = readObjectById(store, id)
+  if (!obj.dict) return
   const ownRotate = hasRotation(obj.dict) ? rotation(obj.dict) : inheritedRotate
   const ownResources = hasResources(obj.dict) ? obj.dict : inheritedResources
   const ownMediaBox = parseBox(obj.dict, '/MediaBox') ?? inheritedMediaBox
@@ -65,7 +77,7 @@ function walk(
 
   if (/\/Type\s*\/Pages\b/.test(obj.dict)) {
     for (const child of refIds(obj.dict.match(/\/Kids\s*\[([\s\S]*?)\]/)?.[1] ?? '')) {
-      walk(pdf, objects, child, state, ownRotate, ownResources, ownMediaBox, ownCropBox)
+      walk(store, child, state, ownRotate, ownResources, ownMediaBox, ownCropBox)
     }
     return
   }
@@ -73,11 +85,11 @@ function walk(
   state.totalPages += 1
   const pageNumber = state.totalPages
   const resourcesDict = hasResources(obj.dict) ? obj.dict : (ownResources ?? obj.dict)
-  const namedImages = pageNamedImages(pdf, objects, resourcesDict)
+  const namedImages = pageNamedImages(store, resourcesDict)
   if (namedImages.size === 0) return
 
   const viewBox = ownCropBox ?? ownMediaBox
-  const contentText = readPageContents(pdf, objects, obj.dict)
+  const contentText = readPageContents(store, obj.dict)
   const painted = contentText ? parsePaintedItems(contentText, namedImages, viewBox) : []
   const paintedImages = painted.filter((p): p is Extract<PaintedItem, { kind: 'image' }> => p.kind === 'image')
 
@@ -190,21 +202,19 @@ function rectOverlapsUnit([t, l, b, r]: NormRect): boolean {
   return r > 0.001 && l < 0.999 && b > 0.001 && t < 0.999
 }
 
-function pageNamedImages(pdf: Buffer, objects: Map<number, number>, pageDict: string): Map<string, NamedImage> {
+function pageNamedImages(store: PdfStore, pageDict: string): Map<string, NamedImage> {
   const result = new Map<string, NamedImage>()
   let resources = pageDict
   const resourceId = refId(pageDict, '/Resources')
   if (resourceId) {
-    const offset = objects.get(resourceId)
-    if (offset === undefined) return result
-    resources = readObject(pdf, objects, offset).dict
+    resources = readObjectById(store, resourceId).dict
+    if (!resources) return result
   }
   let xobjects = resources
   const xobjectId = refId(resources, '/XObject')
   if (xobjectId) {
-    const offset = objects.get(xobjectId)
-    if (offset === undefined) return result
-    xobjects = readObject(pdf, objects, offset).dict
+    xobjects = readObjectById(store, xobjectId).dict
+    if (!xobjects) return result
   } else {
     xobjects = resources.match(/\/XObject\s*<<([\s\S]*?)>>/)?.[1] ?? ''
   }
@@ -212,9 +222,7 @@ function pageNamedImages(pdf: Buffer, objects: Map<number, number>, pageDict: st
   for (const match of xobjects.matchAll(/\/([^\s/[\]()<>]+)\s+(\d+)\s+\d+\s+R/g)) {
     const name = match[1]!
     const id = Number(match[2])
-    const offset = objects.get(id)
-    if (offset === undefined) continue
-    const image = readObject(pdf, objects, offset)
+    const image = readObjectById(store, id)
     if (!/\/Subtype\s*\/Image/.test(image.dict) || !/DCTDecode/.test(image.dict) || !image.stream) continue
     const width = Number(/\/Width\s+(\d+)/.exec(image.dict)?.[1] ?? 0)
     const height = Number(/\/Height\s+(\d+)/.exec(image.dict)?.[1] ?? 0)
@@ -223,7 +231,7 @@ function pageNamedImages(pdf: Buffer, objects: Map<number, number>, pageDict: st
   return result
 }
 
-function readPageContents(pdf: Buffer, objects: Map<number, number>, pageDict: string): string {
+function readPageContents(store: PdfStore, pageDict: string): string {
   const ids: number[] = []
   const single = /\/Contents\s+(\d+)\s+\d+\s+R/.exec(pageDict)
   if (single) {
@@ -236,19 +244,10 @@ function readPageContents(pdf: Buffer, objects: Map<number, number>, pageDict: s
 
   const parts: string[] = []
   for (const id of ids) {
-    const offset = objects.get(id)
-    if (offset === undefined) continue
-    const obj = readObject(pdf, objects, offset)
+    const obj = readObjectById(store, id)
     if (!obj.stream) continue
-    if (/\/FlateDecode\b/.test(obj.dict)) {
-      try {
-        parts.push(inflateSync(obj.stream).toString('latin1'))
-      } catch {
-        // Ignore malformed/unsupported content streams and fall back to raw XObject
-      }
-    } else if (!/\/Filter\b/.test(obj.dict)) {
-      parts.push(obj.stream.toString('latin1'))
-    }
+    const decoded = decodeStream(obj.stream, obj.dict)
+    if (decoded) parts.push(decoded.toString('latin1'))
   }
   return parts.join('\n')
 }
@@ -293,17 +292,14 @@ function parsePaintedItems(stream: string, namedImages: Map<string, NamedImage>,
   const len = stream.length
   while (i < len) {
     const ch = stream.charCodeAt(i)
-    // Whitespace
     if (ch === 0x20 || ch === 0x0a || ch === 0x0d || ch === 0x09 || ch === 0x0c || ch === 0x00) {
       i++
       continue
     }
-    // Comment
     if (ch === 0x25) {
       while (i < len && stream.charCodeAt(i) !== 0x0a && stream.charCodeAt(i) !== 0x0d) i++
       continue
     }
-    // Literal string (...)
     if (ch === 0x28) {
       let depth = 1
       i++
@@ -320,7 +316,6 @@ function parsePaintedItems(stream: string, namedImages: Map<string, NamedImage>,
       }
       continue
     }
-    // Dict <<...>> or hex string <...>
     if (ch === 0x3c) {
       if (stream.charCodeAt(i + 1) === 0x3c) {
         let depth = 1
@@ -341,12 +336,10 @@ function parsePaintedItems(stream: string, namedImages: Map<string, NamedImage>,
       }
       continue
     }
-    // Delimiters [ ] { }
     if (ch === 0x5b || ch === 0x5d || ch === 0x7b || ch === 0x7d) {
       i++
       continue
     }
-    // /Name
     if (ch === 0x2f) {
       i++
       const start = i
@@ -358,7 +351,6 @@ function parsePaintedItems(stream: string, namedImages: Map<string, NamedImage>,
       lastName = stream.slice(start, i)
       continue
     }
-    // Token (number or operator)
     const start = i
     while (i < len) {
       const c = stream.charCodeAt(i)
@@ -494,69 +486,218 @@ function refIds(dict: string): number[] {
   return [...dict.matchAll(/(\d+)\s+\d+\s+R/g)].map((match) => Number(match[1]))
 }
 
-type Xref = { rootId: number; objects: Map<number, number> }
-
-function readXref(pdf: Buffer): Xref {
-  const objects = new Map<number, number>()
-  let rootId = 0
-  let cursor = startXref(pdf)
-  const seen = new Set<number>()
-  while (cursor >= 0 && !seen.has(cursor)) {
-    seen.add(cursor)
-    if (pdf.subarray(cursor, cursor + 4).toString('latin1') !== 'xref') break
-    let pos = cursor + 4
-    pos = skipSpace(pdf, pos)
-    let prev = -1
-    while (pos < pdf.length) {
-      pos = skipSpace(pdf, pos)
-      const head = pdf.subarray(pos, Math.min(pdf.length, pos + 32)).toString('latin1')
-      if (head.startsWith('trailer')) {
-        const trailer = pdf.subarray(pos, Math.min(pdf.length, pos + 600)).toString('latin1')
-        if (!rootId) rootId = Number(/\/Root\s+(\d+)\s+\d+\s+R/.exec(trailer)?.[1] ?? 0)
-        prev = Number(/\/Prev\s+(\d+)/.exec(trailer)?.[1] ?? -1)
-        break
-      }
-      const section = /^(\d+)\s+(\d+)/.exec(head)
-      if (!section) break
-      const first = Number(section[1])
-      const count = Number(section[2])
-      pos += section[0].length
-      for (let i = 0; i < count; i++) {
-        pos = skipSpace(pdf, pos)
-        const lf = pdf.indexOf(0x0a, pos)
-        const end = lf >= 0 && lf - pos <= 22 ? lf + 1 : Math.min(pdf.length, pos + 20)
-        const line = pdf.subarray(pos, end).toString('latin1')
-        const entry = /^(\d{10})\s+\d{5}\s+([nf])/.exec(line)
-        if (entry && entry[2] === 'n' && !objects.has(first + i)) {
-          objects.set(first + i, Number(entry[1]))
-        }
-        pos = end
-      }
+function decodeStream(stream: Buffer, dict: string, defaultColumns = 1): Buffer | null {
+  let raw = stream
+  if (/\/FlateDecode\b/.test(dict)) {
+    try {
+      raw = inflateSync(stream)
+    } catch {
+      return null
     }
-    cursor = prev
+  } else if (/\/Filter\b/.test(dict)) {
+    return null
   }
 
-  // Fallback for PDF 1.5+ cross-reference streams (/Type /XRef) where ASCII `xref` table is absent.
-  if (objects.size === 0 || !rootId) {
+  const predictor = Number(/\/Predictor\s+(\d+)/.exec(dict)?.[1] ?? 1)
+  if (predictor <= 1) return raw
+  const columns = Number(/\/Columns\s+(\d+)/.exec(dict)?.[1] ?? defaultColumns)
+  if (columns <= 0) return raw
+  if (predictor === 2) return untiffPredictor2(raw, columns)
+  if (predictor >= 10) return unfilterPng(raw, columns)
+  return raw
+}
+
+function unfilterPng(buf: Buffer, columns: number): Buffer {
+  const stride = columns + 1
+  const rows = Math.floor(buf.length / stride)
+  const out = Buffer.alloc(rows * columns)
+  for (let r = 0; r < rows; r++) {
+    const filter = buf[r * stride]!
+    const src = r * stride + 1
+    const dst = r * columns
+    const prev = (r - 1) * columns
+    for (let c = 0; c < columns; c++) {
+      const x = buf[src + c]!
+      const a = c > 0 ? out[dst + c - 1]! : 0
+      const b = r > 0 ? out[prev + c]! : 0
+      const ul = r > 0 && c > 0 ? out[prev + c - 1]! : 0
+      let val = x
+      if (filter === 1) val = (x + a) & 255
+      else if (filter === 2) val = (x + b) & 255
+      else if (filter === 3) val = (x + Math.floor((a + b) / 2)) & 255
+      else if (filter === 4) {
+        const p = a + b - ul
+        const pa = Math.abs(p - a)
+        const pb = Math.abs(p - b)
+        const pc = Math.abs(p - ul)
+        const pr = pa <= pb && pa <= pc ? a : pb <= pc ? b : ul
+        val = (x + pr) & 255
+      }
+      out[dst + c] = val
+    }
+  }
+  return out
+}
+
+function untiffPredictor2(buf: Buffer, columns: number): Buffer {
+  const out = Buffer.from(buf)
+  const rows = Math.floor(out.length / columns)
+  for (let r = 0; r < rows; r++) {
+    const rowStart = r * columns
+    for (let c = 1; c < columns; c++) {
+      out[rowStart + c] = (out[rowStart + c]! + out[rowStart + c - 1]!) & 255
+    }
+  }
+  return out
+}
+
+function readUIntBE(buf: Buffer, offset: number, width: number): number {
+  let value = 0
+  for (let i = 0; i < width; i++) {
+    value = value * 256 + (buf[offset + i] ?? 0)
+  }
+  return value
+}
+
+function readXref(pdf: Buffer): PdfStore {
+  const store: PdfStore = {
+    pdf,
+    rootId: 0,
+    entries: new Map<number, XrefEntry>(),
+    objStms: new Map<number, ParsedObjStm>(),
+  }
+  const seenIds = new Set<number>()
+  const seenOffsets = new Set<number>()
+  const queue: number[] = []
+  const initial = startXref(pdf)
+  if (initial >= 0) queue.push(initial)
+
+  while (queue.length > 0) {
+    const cursor = queue.shift()!
+    if (cursor < 0 || cursor >= pdf.length || seenOffsets.has(cursor)) continue
+    seenOffsets.add(cursor)
+
+    if (pdf.subarray(cursor, cursor + 4).toString('latin1') === 'xref') {
+      let pos = skipSpace(pdf, cursor + 4)
+      let trailer = ''
+      while (pos < pdf.length) {
+        pos = skipSpace(pdf, pos)
+        const head = pdf.subarray(pos, Math.min(pdf.length, pos + 32)).toString('latin1')
+        if (head.startsWith('trailer')) {
+          const dictStart = pdf.indexOf(Buffer.from('<<'), pos)
+          if (dictStart >= 0) trailer = readBalancedDict(pdf, dictStart).dict
+          break
+        }
+        const section = /^(\d+)\s+(\d+)/.exec(head)
+        if (!section) break
+        const first = Number(section[1])
+        const count = Number(section[2])
+        pos += section[0].length
+        for (let i = 0; i < count; i++) {
+          pos = skipSpace(pdf, pos)
+          const lf = pdf.indexOf(0x0a, pos)
+          const end = lf >= 0 && lf - pos <= 22 ? lf + 1 : Math.min(pdf.length, pos + 20)
+          const line = pdf.subarray(pos, end).toString('latin1')
+          const entry = /^(\d{10})\s+\d{5}\s+([nf])/.exec(line)
+          if (entry) {
+            const id = first + i
+            if (!seenIds.has(id)) {
+              seenIds.add(id)
+              if (entry[2] === 'n') store.entries.set(id, { kind: 'offset', offset: Number(entry[1]) })
+            }
+          }
+          pos = end
+        }
+      }
+      if (!store.rootId) store.rootId = Number(/\/Root\s+(\d+)\s+\d+\s+R/.exec(trailer)?.[1] ?? 0)
+      const xrefStm = Number(/\/XRefStm\s+(\d+)/.exec(trailer)?.[1] ?? -1)
+      const prev = Number(/\/Prev\s+(\d+)/.exec(trailer)?.[1] ?? -1)
+      if (xrefStm >= 0) queue.unshift(xrefStm)
+      if (prev >= 0) queue.push(prev)
+      continue
+    }
+
+    // PDF 1.5+ binary cross-reference stream (/Type /XRef)
+    const xrefObj = readObjectAtOffset(pdf, cursor, store)
+    if (!/\/Type\s*\/XRef\b/.test(xrefObj.dict) || !xrefObj.stream) continue
+    if (!store.rootId) store.rootId = Number(/\/Root\s+(\d+)\s+\d+\s+R/.exec(xrefObj.dict)?.[1] ?? 0)
+
+    const wMatch = /\/W\s*\[\s*(\d+)\s+(\d+)\s+(\d+)\s*\]/.exec(xrefObj.dict)
+    if (!wMatch) continue
+    const w1 = Number(wMatch[1])
+    const w2 = Number(wMatch[2])
+    const w3 = Number(wMatch[3])
+    const rowSize = w1 + w2 + w3
+    if (rowSize <= 0) continue
+
+    const decoded = decodeStream(xrefObj.stream, xrefObj.dict, rowSize)
+    if (!decoded) continue
+
+    const size = Number(/\/Size\s+(\d+)/.exec(xrefObj.dict)?.[1] ?? 0)
+    const indexRaw = /\/Index\s*\[([\s\d]+)\]/.exec(xrefObj.dict)?.[1]
+    const indexNums = indexRaw
+      ? indexRaw.trim().split(/\s+/).map(Number).filter((n) => Number.isFinite(n))
+      : size > 0
+        ? [0, size]
+        : []
+
+    let rowOffset = 0
+    for (let k = 0; k + 1 < indexNums.length; k += 2) {
+      const first = indexNums[k]!
+      const count = indexNums[k + 1]!
+      for (let i = 0; i < count; i++) {
+        if (rowOffset + rowSize > decoded.length) break
+        const id = first + i
+        const type = w1 === 0 ? 1 : readUIntBE(decoded, rowOffset, w1)
+        const f2 = readUIntBE(decoded, rowOffset + w1, w2)
+        const f3 = readUIntBE(decoded, rowOffset + w1 + w2, w3)
+        rowOffset += rowSize
+        if (seenIds.has(id)) continue
+        seenIds.add(id)
+        if (type === 1) store.entries.set(id, { kind: 'offset', offset: f2 })
+        else if (type === 2) store.entries.set(id, { kind: 'objstm', stmId: f2, index: f3 })
+      }
+    }
+
+    const xrefStm = Number(/\/XRefStm\s+(\d+)/.exec(xrefObj.dict)?.[1] ?? -1)
+    const prev = Number(/\/Prev\s+(\d+)/.exec(xrefObj.dict)?.[1] ?? -1)
+    if (xrefStm >= 0) queue.unshift(xrefStm)
+    if (prev >= 0) queue.push(prev)
+  }
+
+  // Fallback when xref table/streams are missing or corrupt: scan top-level objects and any /Type /ObjStm containers.
+  if (store.entries.size === 0 || !store.rootId) {
     const text = pdf.toString('latin1')
     const objRegex = /(?:^|[\r\n])\s*(\d+)\s+\d+\s+obj\b/g
+    const stmIds: number[] = []
     for (const match of text.matchAll(objRegex)) {
       const id = Number(match[1])
       const offset = match.index + match[0].search(/\d/)
-      objects.set(id, offset)
+      if (!seenIds.has(id)) store.entries.set(id, { kind: 'offset', offset })
+      const probe = text.slice(offset, offset + 256)
+      if (/\/Type\s*\/ObjStm\b/.test(probe)) stmIds.push(id)
     }
-    if (!rootId) {
-      for (const [id, offset] of objects) {
-        const obj = readObject(pdf, objects, offset)
+    for (const stmId of stmIds) {
+      const stm = readObjStm(store, stmId)
+      if (!stm) continue
+      let idx = 0
+      for (const objId of stm.byId.keys()) {
+        if (!store.entries.has(objId)) store.entries.set(objId, { kind: 'objstm', stmId, index: idx })
+        idx += 1
+      }
+    }
+    if (!store.rootId) {
+      for (const id of store.entries.keys()) {
+        const obj = readObjectById(store, id)
         if (/\/Type\s*\/Catalog\b/.test(obj.dict)) {
-          rootId = id
+          store.rootId = id
           break
         }
       }
     }
   }
 
-  return { rootId, objects }
+  return store
 }
 
 function startXref(pdf: Buffer): number {
@@ -572,30 +713,8 @@ function skipSpace(pdf: Buffer, pos: number): number {
   return pos
 }
 
-function resolveLength(pdf: Buffer, objects: Map<number, number>, dict: string): number | null {
-  const indirect = /\/Length\s+(\d+)\s+\d+\s+R/.exec(dict)
-  if (indirect) {
-    const refOffset = objects.get(Number(indirect[1]))
-    if (refOffset !== undefined) {
-      const objAt = pdf.indexOf(Buffer.from('obj'), refOffset)
-      if (objAt >= 0) {
-        const snippet = pdf.subarray(objAt + 3, Math.min(pdf.length, objAt + 40)).toString('latin1').trim()
-        const num = /^(\d+)/.exec(snippet)
-        if (num) return Number(num[1])
-      }
-    }
-    return null
-  }
-  const direct = /\/Length\s+(\d+)/.exec(dict)
-  return direct ? Number(direct[1]) : null
-}
-
-function readObject(pdf: Buffer, objects: Map<number, number>, offset: number): { dict: string; stream: Buffer | null } {
-  const obj = pdf.indexOf(Buffer.from('obj'), offset)
-  if (obj < 0 || obj - offset > 40) return { dict: '', stream: null }
-  let i = skipSpace(pdf, obj + 3)
-  if (pdf[i] !== 0x3c || pdf[i + 1] !== 0x3c) return { dict: '', stream: null }
-  const dictStart = i
+function readBalancedDict(pdf: Buffer, dictStart: number): { dict: string; end: number } {
+  let i = dictStart
   let depth = 0
   for (; i < pdf.length - 1; i++) {
     if (pdf[i] === 0x3c && pdf[i + 1] === 0x3c) {
@@ -609,14 +728,114 @@ function readObject(pdf: Buffer, objects: Map<number, number>, offset: number): 
       if (depth === 0) break
     }
   }
-  const dict = pdf.subarray(dictStart, i).toString('latin1')
-  const look = pdf.subarray(i, Math.min(pdf.length, i + 16)).toString('latin1')
+  return { dict: pdf.subarray(dictStart, i).toString('latin1'), end: i }
+}
+
+function resolveLength(store: PdfStore, dict: string): number | null {
+  const indirect = /\/Length\s+(\d+)\s+\d+\s+R/.exec(dict)
+  if (indirect) {
+    return readScalarIntById(store, Number(indirect[1]))
+  }
+  const direct = /\/Length\s+(\d+)/.exec(dict)
+  return direct ? Number(direct[1]) : null
+}
+
+function readScalarIntById(store: PdfStore, id: number): number | null {
+  const entry = store.entries.get(id)
+  if (!entry) return null
+  if (entry.kind === 'offset') {
+    const objAt = store.pdf.indexOf(Buffer.from('obj'), entry.offset)
+    if (objAt < 0 || objAt - entry.offset > 40) return null
+    const snippet = store.pdf.subarray(objAt + 3, Math.min(store.pdf.length, objAt + 40)).toString('latin1').trim()
+    const num = /^(\d+)/.exec(snippet)
+    return num ? Number(num[1]) : null
+  }
+  const obj = readObjectById(store, id)
+  const num = /^(\d+)/.exec((obj.rawValue ?? '').trim())
+  return num ? Number(num[1]) : null
+}
+
+function readObjStm(store: PdfStore, stmId: number): ParsedObjStm | null {
+  const cached = store.objStms.get(stmId)
+  if (cached) return cached
+  const entry = store.entries.get(stmId)
+  if (!entry || entry.kind !== 'offset') return null
+  const stmObj = readObjectAtOffset(store.pdf, entry.offset, store)
+  if (!stmObj.stream || !/\/Type\s*\/ObjStm\b/.test(stmObj.dict)) return null
+  const decoded = decodeStream(stmObj.stream, stmObj.dict)
+  if (!decoded) return null
+
+  const first = Number(/\/First\s+(\d+)/.exec(stmObj.dict)?.[1] ?? 0)
+  if (first <= 0 || first > decoded.length) return null
+  const headerNums = decoded
+    .subarray(0, first)
+    .toString('latin1')
+    .trim()
+    .split(/\s+/)
+    .map(Number)
+    .filter((n) => Number.isFinite(n))
+
+  const items: Array<{ id: number; rel: number; idx: number }> = []
+  for (let i = 0; i + 1 < headerNums.length; i += 2) {
+    items.push({ id: headerNums[i]!, rel: headerNums[i + 1]!, idx: i / 2 })
+  }
+  const sorted = [...items].sort((a, b) => a.rel - b.rel)
+  const endByIdx = new Map<number, number>()
+  for (let i = 0; i < sorted.length; i++) {
+    const nextRel = i + 1 < sorted.length ? first + sorted[i + 1]!.rel : decoded.length
+    endByIdx.set(sorted[i]!.idx, nextRel)
+  }
+
+  const byId = new Map<number, string>()
+  const byIndex: string[] = []
+  for (const item of items) {
+    const start = first + item.rel
+    const end = Math.max(start, Math.min(decoded.length, endByIdx.get(item.idx) ?? decoded.length))
+    const body = decoded.subarray(start, end).toString('latin1').trim()
+    byId.set(item.id, body)
+    byIndex[item.idx] = body
+  }
+
+  const parsed = { byId, byIndex }
+  store.objStms.set(stmId, parsed)
+  return parsed
+}
+
+function readObjectById(store: PdfStore, id: number): PdfObject {
+  const entry = store.entries.get(id)
+  if (!entry) return { dict: '', stream: null }
+  if (entry.kind === 'offset') {
+    return readObjectAtOffset(store.pdf, entry.offset, store)
+  }
+  const stm = readObjStm(store, entry.stmId)
+  if (!stm) return { dict: '', stream: null }
+  const body = stm.byId.get(id) ?? stm.byIndex[entry.index] ?? ''
+  if (!body) return { dict: '', stream: null }
+  const dictIdx = body.indexOf('<<')
+  if (dictIdx >= 0) {
+    const buf = Buffer.from(body, 'latin1')
+    return { dict: readBalancedDict(buf, dictIdx).dict, stream: null, rawValue: body }
+  }
+  return { dict: '', stream: null, rawValue: body }
+}
+
+function readObjectAtOffset(pdf: Buffer, offset: number, store: PdfStore): PdfObject {
+  const obj = pdf.indexOf(Buffer.from('obj'), offset)
+  if (obj < 0 || obj - offset > 40) return { dict: '', stream: null }
+  const i = skipSpace(pdf, obj + 3)
+  if (pdf[i] !== 0x3c || pdf[i + 1] !== 0x3c) {
+    const endObj = pdf.indexOf(Buffer.from('endobj'), i)
+    const rawValue = endObj >= 0 ? pdf.subarray(i, endObj).toString('latin1').trim() : ''
+    return { dict: '', stream: null, rawValue }
+  }
+  const { dict, end: dictEnd } = readBalancedDict(pdf, i)
+  const look = pdf.subarray(dictEnd, Math.min(pdf.length, dictEnd + 16)).toString('latin1')
   const streamAt = look.indexOf('stream')
   if (streamAt < 0) return { dict, stream: null }
-  let start = i + streamAt + 'stream'.length
+  let start = dictEnd + streamAt + 'stream'.length
   if (pdf[start] === 0x0d) start++
   if (pdf[start] === 0x0a) start++
-  const length = resolveLength(pdf, objects, dict)
+  const length = resolveLength(store, dict)
   if (length && length > 0 && start + length <= pdf.length) {
     return { dict, stream: pdf.subarray(start, start + length) }
   }
