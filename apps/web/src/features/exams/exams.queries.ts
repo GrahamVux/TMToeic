@@ -1,10 +1,11 @@
 import { api, apiUpload } from '@/lib/api'
-import type { AttemptPlayerDto, AttemptResultDto, AttemptReviewDto, CreateExamBundleInput, ExamBundleDto, ExamSummaryDto, StartAttemptInput, AttemptDto } from '@toeic/shared'
+import type { AttemptPlayerDto, AttemptResultDto, AttemptReviewDto, CreateExamBundleInput, ExamBundleDto, ExamContentDto, ExamSummaryDto, StartAttemptInput, AttemptDto } from '@toeic/shared'
 import { PART_SEED } from '@toeic/shared'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 export const examKeys = {
   exams: ['exams'] as const,
+  content: (id: string) => ['exams', 'content', id] as const,
   attempts: ['attempts'] as const,
   player: (id: string) => ['attempts', 'player', id] as const,
   result: (id: string) => ['attempts', 'result', id] as const,
@@ -13,6 +14,14 @@ export const examKeys = {
 
 export function useExams(enabled = true) {
   return useQuery({ queryKey: examKeys.exams, queryFn: () => api<ExamSummaryDto[]>('/exams'), enabled })
+}
+
+export function useExamContent(id: string | null) {
+  return useQuery({
+    queryKey: examKeys.content(id ?? ''),
+    queryFn: () => api<ExamContentDto>(`/exams/${id}/content`),
+    enabled: !!id,
+  })
 }
 
 /** Attempt history incl. live partial result for in-progress ones. */
@@ -125,7 +134,27 @@ export function useUploadExamAudio() {
       if (partCode) q.set('partCode', partCode)
       return apiUpload<{ ok: true }>(`/exams/${examId}/audio/file?${q}`, file, audioContentType(file))
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: examKeys.exams }),
+    onSuccess: (_data, variables) => {
+      void qc.invalidateQueries({ queryKey: examKeys.exams })
+      void qc.invalidateQueries({ queryKey: examKeys.content(variables.examId) })
+      void qc.invalidateQueries({ queryKey: ['exam-bundles'] })
+    },
+  })
+}
+
+export function useClearExamAudio() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ examId, partCode }: { examId: string; partCode?: string }) =>
+      api<{ ok: true }>(`/exams/${examId}/audio`, {
+        method: 'PUT',
+        body: { assetId: null, ...(partCode ? { partCode } : {}) },
+      }),
+    onSuccess: (_data, variables) => {
+      void qc.invalidateQueries({ queryKey: examKeys.exams })
+      void qc.invalidateQueries({ queryKey: examKeys.content(variables.examId) })
+      void qc.invalidateQueries({ queryKey: ['exam-bundles'] })
+    },
   })
 }
 

@@ -1,4 +1,4 @@
-import { HttpStatus, Inject, Injectable } from '@nestjs/common'
+import { HttpStatus, Inject, Injectable, Optional } from '@nestjs/common'
 import {
   ERROR_CODES,
   EXAM_STATUS_LABEL,
@@ -20,6 +20,7 @@ import type { AuthUser } from '../common/decorators'
 import { DB, type Db } from '../db/database.module'
 import { assignmentImages, assignments, assets, attempts, examParts, exams, parts, passages, questionGroups, questionOptions, questions, skills, users, type ExamRow } from '../db/schema'
 import { AssetStoreService } from '../storage/asset-store.service'
+import { ExamAudioService } from './exam-audio'
 
 type Actor = Pick<AuthUser, 'id' | 'role'> & { ip?: string }
 
@@ -42,6 +43,7 @@ export class ExamsService {
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     private readonly audit: AuditService,
     private readonly assetStore: AssetStoreService,
+    @Optional() private readonly examAudio?: ExamAudioService,
   ) {}
 
   // ---------------------------------------------------------------- create / read
@@ -137,6 +139,11 @@ export class ExamsService {
       .orderBy(asc(questionGroups.displayOrder))
     const gIds = groupRows.map((g) => g.g.id)
     const pass = gIds.length ? await this.db.select().from(passages).where(inArray(passages.groupId, gIds)).orderBy(asc(passages.displayOrder)) : []
+    const assetIds = [
+      ...groupRows.map(({ g }) => g.imageAssetId),
+      ...rows.map(({ q }) => q.imageAssetId),
+    ].filter((assetId): assetId is string => assetId !== null)
+    const imageUrls = this.examAudio ? await this.examAudio.signedImageUrls(assetIds) : new Map<string, string>()
 
     return {
       exam: summary,
@@ -146,6 +153,7 @@ export class ExamsService {
         partCode,
         instructions: g.instructions,
         imageAssetId: g.imageAssetId,
+        imageUrl: g.imageAssetId ? (imageUrls.get(g.imageAssetId) ?? null) : null,
         passages: pass.filter((p) => p.groupId === g.id).map((p) => ({ label: p.label, title: p.title, content: p.content })),
       })),
       questions: rows.map(({ q, partCode }) => ({
@@ -157,6 +165,8 @@ export class ExamsService {
         prompt: q.prompt,
         explanation: q.explanation,
         imageAssetId: q.imageAssetId,
+        imageUrl: q.imageAssetId ? (imageUrls.get(q.imageAssetId) ?? null) : null,
+        acceptedAnswers: q.acceptedAnswers ?? null,
         options: opts.filter((o) => o.questionId === q.id).map((o) => ({ key: o.optionKey, text: o.optionText, correct: o.isCorrect })),
       })),
     }
@@ -558,6 +568,7 @@ export class ExamsService {
       durationSeconds: e.durationSeconds,
       totalQuestions: e.totalQuestions,
       hasAudio: e.audioAssetId !== null || eps.some((x) => x.ep.examId === e.id && x.ep.audioAssetId !== null),
+      hasFullAudio: e.audioAssetId !== null,
       publishedAt: e.publishedAt?.toISOString() ?? null,
       parts: eps
         .filter((x) => x.ep.examId === e.id)
@@ -568,6 +579,7 @@ export class ExamsService {
           questionStart: x.ep.questionStart,
           questionEnd: x.ep.questionEnd,
           questionCount: x.ep.questionEnd - x.ep.questionStart + 1,
+          hasAudio: x.ep.audioAssetId !== null,
         })),
     }))
   }

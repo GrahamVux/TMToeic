@@ -202,10 +202,7 @@ export function listeningScanWarnings(draft: ListeningScanInput): string[] {
   for (const group of draft.groups) {
     if (group.imageFile) continue
     const inGroup = draft.questions.filter((q) => q.groupKey === group.key)
-    const mentionsGraphic =
-      /\bgraphic\b/i.test(group.instructions ?? '') ||
-      inGroup.some((q) => /\b(look at|refer to) the (graphic|chart|table|map|schedule|diagram|floor plan)\b/i.test(q.prompt))
-    if (mentionsGraphic) {
+    if (groupMentionsGraphic(group, inGroup)) {
       add(`Nhóm ${group.key} có câu hỏi nhắc tới biểu đồ ("Look at the graphic") nhưng chưa có khung ảnh. Hãy bấm "+ Thêm khung biểu đồ" ở nhóm đó.`)
     }
   }
@@ -225,4 +222,95 @@ export function listeningScanWarnings(draft: ListeningScanInput): string[] {
   }
 
   return warnings
+}
+
+export type ListeningScanImageTarget = {
+  id: string
+  anchorId: string
+  partCode: string
+  kind: 'group' | 'question'
+  label: string
+  title: string
+  hasCrop: boolean
+}
+
+export function scanGroupAnchorId(partCode: string, groupKey: string): string {
+  return `scan-group-${partCode}-${groupKey}`
+}
+
+export function scanQuestionAnchorId(partCode: string, questionNumber: number): string {
+  return `scan-question-${partCode}-${questionNumber}`
+}
+
+function groupMentionsGraphic(
+  group: ListeningScanInput['groups'][number],
+  inGroup: ReadonlyArray<ListeningScanInput['questions'][number]>,
+): boolean {
+  return (
+    /\bgraphic\b/i.test(group.instructions ?? '') ||
+    inGroup.some((q) => /\b(look at|refer to) the (graphic|chart|table|map|schedule|diagram|floor plan)\b/i.test(q.prompt))
+  )
+}
+
+function compactGroupLabel(groupKey: string, nums: number[]): string {
+  if (groupKey.length <= 8) return groupKey
+  if (nums.length === 1) return `Câu ${nums[0]}`
+  if (nums.length > 1) return `q${nums[0]}-${nums[nums.length - 1]}`
+  return groupKey
+}
+
+/**
+ * Lists all image-bearing (or graphic-prompted) items in exact top-to-bottom DOM render order
+ * so the review dock can jump straight to each CropEditor.
+ */
+export function listeningScanImageTargets(draft: ListeningScanInput): ListeningScanImageTarget[] {
+  const order = new Map(PART_SEED.map((part, index) => [part.code, index]))
+  const partCodes = new Set<string>()
+  for (const group of draft.groups) partCodes.add(group.partCode)
+  for (const question of draft.questions) partCodes.add(question.partCode)
+  const orderedParts = [...partCodes].sort((a, b) => (order.get(a) ?? 99) - (order.get(b) ?? 99))
+
+  const cropFiles = new Set(draft.crops.map((c) => c.file))
+  const groupImageByKey = new Map(draft.groups.map((g) => [g.key, g.imageFile ?? undefined]))
+  const targets: ListeningScanImageTarget[] = []
+
+  for (const partCode of orderedParts) {
+    for (const group of draft.groups) {
+      if (group.partCode !== partCode) continue
+      const inGroup = draft.questions.filter((q) => q.groupKey === group.key)
+      if (!group.imageFile && !groupMentionsGraphic(group, inGroup)) continue
+      const hasCrop = Boolean(group.imageFile && cropFiles.has(group.imageFile))
+      const nums = inGroup.map((q) => q.number).sort((a, b) => a - b)
+      const anchorId = scanGroupAnchorId(group.partCode, group.key)
+      targets.push({
+        id: anchorId,
+        anchorId,
+        partCode: group.partCode,
+        kind: 'group',
+        label: compactGroupLabel(group.key, nums),
+        title: `Nhóm ${group.key}${hasCrop ? '' : ' (chưa có khung ảnh)'}`,
+        hasCrop,
+      })
+    }
+
+    for (const question of draft.questions) {
+      if (question.partCode !== partCode) continue
+      const groupImageFile = question.groupKey ? groupImageByKey.get(question.groupKey) : undefined
+      const ownImageFile = question.imageFile && question.imageFile !== groupImageFile ? question.imageFile : undefined
+      if (!ownImageFile && question.partCode !== 'PART_1') continue
+      const hasCrop = Boolean(ownImageFile && cropFiles.has(ownImageFile))
+      const anchorId = scanQuestionAnchorId(question.partCode, question.number)
+      targets.push({
+        id: anchorId,
+        anchorId,
+        partCode: question.partCode,
+        kind: 'question',
+        label: `Câu ${question.number}`,
+        title: `Câu ${question.number}${hasCrop ? '' : ' (chưa có khung ảnh)'}`,
+        hasCrop,
+      })
+    }
+  }
+
+  return targets
 }

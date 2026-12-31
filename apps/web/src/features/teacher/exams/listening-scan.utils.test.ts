@@ -1,7 +1,14 @@
 import { cleanJsonText, listeningScanSchema, mergeListeningScans, normalizeListeningScan } from '@toeic/shared'
 import { describe, expect, it } from 'vitest'
 import guide from '../../../../public/ybm-lc-gemini-chat.json'
-import { listeningScanProblems, listeningScanWarnings, parseExamJsonInput } from './listening-scan.utils'
+import {
+  listeningScanImageTargets,
+  listeningScanProblems,
+  listeningScanWarnings,
+  parseExamJsonInput,
+  scanGroupAnchorId,
+  scanQuestionAnchorId,
+} from './listening-scan.utils'
 
 describe('listening-scan.utils', () => {
   it('strips BOM and markdown fences before parsing Gemini JSON', () => {
@@ -163,5 +170,131 @@ describe('listening-scan.utils', () => {
     expect(normalized.groups.find((g) => g.key === 'q35-37')?.instructions).toBe('Questions 35 through 37 refer to the following conversation.')
     expect(normalized.groups.find((g) => g.key === 'q62-64')?.instructions).toBe('Questions 62 through 64 refer to the following conversation and graphic.')
     expect(listeningScanProblems(normalized, 11)).toEqual([])
+  })
+
+  it('lists image targets in DOM order with crop status and skips non-image Part 2/3/4 items', () => {
+    const draft = normalizeListeningScan(
+      listeningScanSchema.parse({
+        code: 'YBM-IMG-01',
+        title: 'YBM Image Test',
+        groups: [
+          { key: 'q32-34', partCode: 'PART_3', instructions: 'Questions 32-34 refer to the following conversation.', imageFile: null },
+          { key: 'q62-64', partCode: 'PART_3', instructions: 'Questions 62-64 refer to the following conversation.', imageFile: null },
+          { key: 'q65-67', partCode: 'PART_3', instructions: 'Questions 65-67 refer to the following conversation and graphic.', imageFile: 'fig-q065.jpg' },
+          { key: 'q92-94', partCode: 'PART_4', instructions: 'Questions 92-94 refer to the following talk and graphic.', imageFile: 'fig-q092.jpg' },
+        ],
+        questions: [
+          {
+            number: 1,
+            partCode: 'PART_1',
+            prompt: '',
+            imageFile: 'q001.jpg',
+            answer: 'A',
+            options: [{ key: 'A', text: '' }, { key: 'B', text: '' }, { key: 'C', text: '' }, { key: 'D', text: '' }],
+          },
+          {
+            number: 2,
+            partCode: 'PART_1',
+            prompt: '',
+            answer: 'B',
+            options: [{ key: 'A', text: '' }, { key: 'B', text: '' }, { key: 'C', text: '' }, { key: 'D', text: '' }],
+          },
+          {
+            number: 7,
+            partCode: 'PART_2',
+            prompt: '',
+            answer: 'A',
+            options: [{ key: 'A', text: '' }, { key: 'B', text: '' }, { key: 'C', text: '' }],
+          },
+          {
+            number: 32,
+            partCode: 'PART_3',
+            groupKey: 'q32-34',
+            prompt: 'Where are the speakers?',
+            answer: 'A',
+            options: [{ key: 'A', text: 'Office' }, { key: 'B', text: 'Store' }],
+          },
+          {
+            number: 62,
+            partCode: 'PART_3',
+            groupKey: 'q62-64',
+            prompt: 'Look at the graphic. Which room is booked?',
+            answer: 'C',
+            options: [{ key: 'A', text: '101' }, { key: 'B', text: '102' }, { key: 'C', text: '103' }, { key: 'D', text: '104' }],
+          },
+          {
+            number: 65,
+            partCode: 'PART_3',
+            groupKey: 'q65-67',
+            imageFile: 'fig-q065.jpg',
+            prompt: 'What is on the schedule?',
+            answer: 'B',
+            options: [{ key: 'A', text: 'A' }, { key: 'B', text: 'B' }],
+          },
+          {
+            number: 92,
+            partCode: 'PART_4',
+            groupKey: 'q92-94',
+            imageFile: 'fig-q092.jpg',
+            prompt: 'Look at the graphic. What is discounted?',
+            answer: 'D',
+            options: [{ key: 'A', text: 'A' }, { key: 'B', text: 'B' }, { key: 'C', text: 'C' }, { key: 'D', text: 'D' }],
+          },
+        ],
+        crops: [
+          { file: 'q001.jpg', page: 1, kind: 'photo', questionNumbers: [1], box: [50, 50, 450, 950] },
+          { file: 'fig-q065.jpg', page: 6, kind: 'graphic', questionNumbers: [65], box: [100, 100, 400, 900] },
+          { file: 'fig-q092.jpg', page: 9, kind: 'graphic', questionNumbers: [92], box: [100, 100, 400, 900] },
+        ],
+      }),
+    )
+
+    expect(listeningScanImageTargets(draft)).toEqual([
+      {
+        id: scanQuestionAnchorId('PART_1', 1),
+        anchorId: scanQuestionAnchorId('PART_1', 1),
+        partCode: 'PART_1',
+        kind: 'question',
+        label: 'Câu 1',
+        title: 'Câu 1',
+        hasCrop: true,
+      },
+      {
+        id: scanQuestionAnchorId('PART_1', 2),
+        anchorId: scanQuestionAnchorId('PART_1', 2),
+        partCode: 'PART_1',
+        kind: 'question',
+        label: 'Câu 2',
+        title: 'Câu 2 (chưa có khung ảnh)',
+        hasCrop: false,
+      },
+      {
+        id: scanGroupAnchorId('PART_3', 'q62-64'),
+        anchorId: scanGroupAnchorId('PART_3', 'q62-64'),
+        partCode: 'PART_3',
+        kind: 'group',
+        label: 'q62-64',
+        title: 'Nhóm q62-64 (chưa có khung ảnh)',
+        hasCrop: false,
+      },
+      {
+        id: scanGroupAnchorId('PART_3', 'q65-67'),
+        anchorId: scanGroupAnchorId('PART_3', 'q65-67'),
+        partCode: 'PART_3',
+        kind: 'group',
+        label: 'q65-67',
+        title: 'Nhóm q65-67',
+        hasCrop: true,
+      },
+      {
+        id: scanGroupAnchorId('PART_4', 'q92-94'),
+        anchorId: scanGroupAnchorId('PART_4', 'q92-94'),
+        partCode: 'PART_4',
+        kind: 'group',
+        label: 'q92-94',
+        title: 'Nhóm q92-94',
+        hasCrop: true,
+      },
+    ])
   })
 })
