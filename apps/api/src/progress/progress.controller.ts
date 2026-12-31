@@ -27,6 +27,12 @@ export class ProgressController {
     return this.honorRewards.honorBoard(user.id)
   }
 
+  @Roles('STUDENT', 'ADMIN')
+  @Get('honor/pets')
+  petHonor(@CurrentUser() user: AuthUser) {
+    return this.honorRewards.petHonorBoard(user.id)
+  }
+
   @Get('progress')
   progressOverview(@CurrentUser() user: AuthUser) {
     return this.progress.studentProgress(user.id)

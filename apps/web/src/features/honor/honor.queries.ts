@@ -4,10 +4,13 @@ import type {
   AccountRewardsDto,
   AdjustUserPointsInput,
   EarlySettleHonorInput,
+  EarlySettlePetHonorInput,
   HonorBoardDto,
   HonorRewardConfig,
   HonorSettlementDto,
+  PetHonorBoardDto,
   StaffHonorDto,
+  StaffPetHonorDto,
 } from '@toeic/shared'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
@@ -16,6 +19,39 @@ export function useMyHonor() {
     queryKey: ['me', 'honor'],
     queryFn: () => api<HonorBoardDto>('/me/honor'),
     refetchOnMount: 'always',
+  })
+}
+
+export function useMyPetHonor(enabled = true) {
+  return useQuery({
+    queryKey: ['me', 'honor', 'pets'],
+    queryFn: () => api<PetHonorBoardDto>('/me/honor/pets'),
+    enabled,
+    refetchOnMount: 'always',
+  })
+}
+
+export function useStaffPetHonor(enabled = true) {
+  return useQuery({
+    queryKey: ['reports', 'honor', 'pets'],
+    queryFn: () => api<StaffPetHonorDto>('/reports/honor/pets'),
+    enabled,
+    refetchOnMount: 'always',
+  })
+}
+
+export function useSettlePetHonor() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (input: EarlySettlePetHonorInput) =>
+      api<HonorSettlementDto>('/reports/honor/pets/settle', { method: 'POST', body: input }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['reports', 'honor'] })
+      void qc.invalidateQueries({ queryKey: ['me', 'honor'] })
+      void qc.invalidateQueries({ queryKey: ['pets', 'me'] })
+      void qc.invalidateQueries({ queryKey: ['me', 'rewards'] })
+      void qc.invalidateQueries({ queryKey: ['users'] })
+    },
   })
 }
 

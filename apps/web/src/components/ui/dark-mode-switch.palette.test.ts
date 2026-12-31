@@ -78,4 +78,18 @@ describe('dark-mode-switch palette', () => {
 
     expect(fixedSwitchPalette('bad-hex')).toEqual(fixedSwitchPalette(' #143899 '))
   })
+
+  it('derives custom preset switch palettes from theme colors instead of falling back to classic', () => {
+    const classic = resolveSwitchPalette({ backgroundMode: 'gradient', themePreset: 'classic' })
+    const custom = resolveSwitchPalette({
+      backgroundMode: 'gradient',
+      themePreset: 'custom:11111111-2222-3333-4444-555555555555',
+      primaryHex: '#0f766e',
+      buttonHex: '#be292f',
+    })
+    expect(custom.themeKey).toBe('custom:11111111-2222-3333-4444-555555555555')
+    expect(custom.palette.accentLight).not.toBe(classic.palette.accentLight)
+    expect(contrast(custom.palette.accentLight, custom.palette.accentLightInk)).toBeGreaterThanOrEqual(4.5)
+    expect(contrast(custom.palette.accentDark, custom.palette.accentDarkInk)).toBeGreaterThanOrEqual(4.5)
+  })
 })

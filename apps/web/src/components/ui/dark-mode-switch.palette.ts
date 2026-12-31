@@ -1,5 +1,7 @@
 import {
   DEFAULT_SITE_THEME,
+  THEME_PRESETS,
+  isCustomThemePresetId,
   resolveThemePreset,
   type BackgroundMode,
   type ConcreteThemePresetId,
@@ -82,96 +84,19 @@ function makePresetPalette(p: {
   }
 }
 
-export const PRESET_SWITCH_PALETTES: Record<ConcreteThemePresetId, SwitchPalette> = {
-  classic: makePresetPalette({
-    accentLight: '#143899',
-    accentDark: '#60A5FA',
-    trackLight: '#EEF3FF',
-    trackDark: '#0F172A',
-    borderLight: '#C6D6F5',
-    borderDark: '#253759',
-  }),
-  spring: makePresetPalette({
-    accentLight: '#B43466',
-    accentDark: '#F472B6',
-    trackLight: '#FDF2F7',
-    trackDark: '#1B1017',
-    borderLight: '#F2C6D8',
-    borderDark: '#4A2338',
-  }),
-  summer: makePresetPalette({
-    accentLight: '#0369A1',
-    accentDark: '#38BDF8',
-    trackLight: '#EFF8FE',
-    trackDark: '#0B1622',
-    borderLight: '#BCE0F5',
-    borderDark: '#183852',
-  }),
-  autumn: makePresetPalette({
-    accentLight: '#A84808',
-    accentDark: '#F59E0B',
-    trackLight: '#FEF6EC',
-    trackDark: '#1A110A',
-    borderLight: '#F2D2B1',
-    borderDark: '#4A2C14',
-  }),
-  winter: makePresetPalette({
-    accentLight: '#2F5196',
-    accentDark: '#93C5FD',
-    trackLight: '#F1F5FC',
-    trackDark: '#0C1322',
-    borderLight: '#CAD8F0',
-    borderDark: '#223354',
-  }),
-  tet: makePresetPalette({
-    accentLight: '#B91C28',
-    accentDark: '#FBBF24',
-    trackLight: '#FEF2F2',
-    trackDark: '#1D0D0F',
-    borderLight: '#F5C2C6',
-    borderDark: '#4E1E24',
-  }),
-  liberation: makePresetPalette({
-    accentLight: '#B91C1C',
-    accentDark: '#F87171',
-    trackLight: '#FEF3F2',
-    trackDark: '#1C0E10',
-    borderLight: '#F4C4C2',
-    borderDark: '#4B2024',
-  }),
-  national_day: makePresetPalette({
-    accentLight: '#B91C1C',
-    accentDark: '#FACC15',
-    trackLight: '#FEF3F2',
-    trackDark: '#1C0D0D',
-    borderLight: '#F5C7B8',
-    borderDark: '#4E2118',
-  }),
-  mid_autumn: makePresetPalette({
-    accentLight: '#A84A06',
-    accentDark: '#F59E0B',
-    trackLight: '#FEF7EB',
-    trackDark: '#0E1529',
-    borderLight: '#F2D5A5',
-    borderDark: '#28385E',
-  }),
-  halloween: makePresetPalette({
-    accentLight: '#B83B0A',
-    accentDark: '#FB923C',
-    trackLight: '#FFF4EC',
-    trackDark: '#16100E',
-    borderLight: '#F4CCB0',
-    borderDark: '#4A2616',
-  }),
-  christmas: makePresetPalette({
-    accentLight: '#136F34',
-    accentDark: '#4ADE80',
-    trackLight: '#EFFAF3',
-    trackDark: '#0B1814',
-    borderLight: '#BCE5CA',
-    borderDark: '#1B4230',
-  }),
-}
+export const PRESET_SWITCH_PALETTES = Object.fromEntries(
+  THEME_PRESETS.filter((p) => p.id !== 'auto').map((p) => [
+    p.id,
+    makePresetPalette({
+      accentLight: p.lightAccent,
+      accentDark: p.darkAccent,
+      trackLight: p.lightPaper,
+      trackDark: p.darkPaper,
+      borderLight: mixHex(p.lightAccent, '#ffffff', 0.74),
+      borderDark: mixHex(p.darkAccent, p.darkPaper, 0.72),
+    }),
+  ]),
+) as Record<ConcreteThemePresetId, SwitchPalette>
 
 /** Derives a WCAG AA contrast-safe Light/Dark switch palette for custom fixed-mode colors. */
 export function fixedSwitchPalette(rawHex?: string | null): SwitchPalette {
@@ -215,7 +140,8 @@ export function resolveSwitchPalette(
   input: SwitchThemeOverride,
   now = new Date(),
 ): { themeKey: string; palette: SwitchPalette } {
-  if (input.backgroundMode === 'gradient') {
+  const isCustom = isCustomThemePresetId(input.themePreset)
+  if (input.backgroundMode === 'gradient' && !isCustom) {
     const resolved = resolveThemePreset(input.themePreset, now)
     const concreteId: ConcreteThemePresetId = resolved.id === 'auto' ? 'classic' : resolved.id
     return { themeKey: concreteId, palette: PRESET_SWITCH_PALETTES[concreteId] }
@@ -232,5 +158,5 @@ export function resolveSwitchPalette(
           ? p
           : DEFAULT_SITE_THEME.primary
 
-  return { themeKey: 'fixed', palette: fixedSwitchPalette(chosen) }
+  return { themeKey: isCustom ? input.themePreset : 'fixed', palette: fixedSwitchPalette(chosen) }
 }

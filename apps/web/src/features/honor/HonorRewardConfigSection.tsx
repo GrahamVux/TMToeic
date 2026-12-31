@@ -1,96 +1,97 @@
 import { Button } from '@/components/ui/Button'
 import { Badge, Card } from '@/components/ui/Primitives'
+import { PetItemIcon } from '@/features/pets/PetItemIcon'
 import { cn } from '@/lib/cn'
 import {
   DEFAULT_HONOR_REWARD_CONFIG,
+  DEFAULT_PET_HONOR_REWARD_CONFIG,
   PET_EGGS,
+  PET_INVENTORY_ITEM_IDS,
   PET_RARITY_META,
   PET_SKINS,
   getFrameDef,
-  getPetEggDef,
-  getPetSkinDef,
+  getPetItemLabel,
   type HonorPeriod,
   type HonorRewardConfig,
   type HonorScope,
   type PetEggId,
-  type PetRarity,
+  type PetHonorPeriod,
+  type PetHonorRewardConfig,
+  type PetHonorRewardTier,
+  type PetInventoryItemId,
   type PetSkinId,
   type RewardTierConfig,
 } from '@toeic/shared'
-import { AlertTriangle, ChevronDown, Coins, Crown, Egg, RotateCcw, Save, Sparkles, Trophy, Undo2 } from 'lucide-react'
+import { AlertTriangle, ChevronDown, RotateCcw, Save, Undo2 } from 'lucide-react'
 import { useId, useRef, useState, type KeyboardEvent } from 'react'
 import { FramedAvatar } from './AvatarFrame'
 import {
   MAX_HONOR_REWARD_POINTS,
+  MAX_PET_REWARD_ITEM_QTY,
+  clampPetItemQty,
   clampRewardPoints,
   formatPeriodPointsSummary,
+  formatPetPeriodPointsSummary,
   hasNonDecreasingPointIssue,
-  isHonorConfigEqual,
+  hasPetNonDecreasingPointIssue,
+  isHonorPeriodConfigEqual,
   isHonorScopeConfigEqual,
+  isPetConfigEqual,
+  isPetPeriodConfigEqual,
+  isPetScopeConfigEqual,
 } from './honor-reward-config.utils'
 
 type TierPatch = Partial<{ points: number; petSkinId: PetSkinId; petEggId: PetEggId | null }>
+type PetTierPatch = Partial<{ points: number; itemId: PetInventoryItemId | null; itemQty: number }>
 
 type HonorRewardConfigSectionProps = {
   config: HonorRewardConfig
   savedConfig: HonorRewardConfig
   isSaving: boolean
+  hasOtherUnsavedChanges?: boolean
+  canSave?: boolean
   onChangeTier: (scope: HonorScope, period: HonorPeriod, place: 1 | 2 | 3, patch: TierPatch) => void
   onResetToSaved: () => void
   onResetToDefault: () => void
   onSave: () => void
 }
 
-const SCOPE_META: Record<
-  HonorScope,
-  {
-    title: string
-    requirementBadge: string
-    description: string
-  }
-> = {
-  class: {
-    title: 'Thưởng Trong Lớp',
-    requirementBadge: 'Sàn > 0 EXP',
-    description: 'Áp dụng cho Top 3 từng lớp học có học viên đạt EXP trong kỳ.',
-  },
-  center: {
-    title: 'Thưởng Toàn Trung Tâm',
-    requirementBadge: 'Tuần ≥50 • Tháng ≥200 • Năm ≥1.000 EXP',
-    description: 'Áp dụng cho Top 3 toàn trung tâm đạt đủ ngưỡng EXP tối thiểu.',
-  },
+type PetRewardConfigSectionProps = {
+  config: PetHonorRewardConfig
+  savedConfig: PetHonorRewardConfig
+  isSaving: boolean
+  hasOtherUnsavedChanges?: boolean
+  canSave?: boolean
+  onChangeTier: (scope: HonorScope, period: PetHonorPeriod, place: 1 | 2 | 3, patch: PetTierPatch) => void
+  onResetToSaved: () => void
+  onResetToDefault: () => void
+  onSave: () => void
 }
 
-const PERIOD_META: Record<
-  HonorPeriod,
-  {
-    title: string
-    durationLabel: string
-    shortDuration: string
-  }
-> = {
-  week: {
-    title: 'Chu kỳ Tuần',
-    durationLabel: 'Khung & Skin: 7 ngày',
-    shortDuration: '7 ngày',
-  },
-  month: {
-    title: 'Chu kỳ Tháng',
-    durationLabel: 'Khung & Skin: Vĩnh viễn',
-    shortDuration: 'Vĩnh viễn',
-  },
-  year: {
-    title: 'Chu kỳ Năm',
-    durationLabel: 'Khung & Skin: Vĩnh viễn',
-    shortDuration: 'Vĩnh viễn',
-  },
+const SCOPE_LABELS: Record<HonorScope, string> = {
+  class: 'Trong Lớp',
+  center: 'Toàn Trung Tâm',
 }
 
-const RARITY_PILL_CLASSES: Record<PetRarity, string> = {
-  COMMON: 'border-gold/40 bg-paper-2 text-ink-soft',
-  RARE: 'border-gold-deep/25 bg-teal-soft text-gold-deep',
-  EPIC: 'border-crimson/25 bg-crimson-soft text-crimson',
-  LEGENDARY: 'border-warn/35 bg-warn-soft text-warn',
+const STUDY_SCOPE_REQUIREMENTS: Record<HonorScope, string> = {
+  class: 'Sàn > 0 EXP · Áp dụng cho Top 3 từng lớp có học viên đạt EXP.',
+  center: 'Sàn: Tuần ≥50 · Tháng ≥200 · Năm ≥1.000 EXP.',
+}
+
+const PET_SCOPE_REQUIREMENTS: Record<HonorScope, string> = {
+  class: 'Áp dụng cho Top 3 từng lớp (Pet mạnh nhất & Nhà sưu tập).',
+  center: 'Áp dụng cho Top 3 Toàn Trung Tâm (Pet mạnh nhất & Nhà sưu tập).',
+}
+
+const PERIOD_META: Record<HonorPeriod, { title: string; durationLabel: string }> = {
+  week: { title: 'Chu kỳ Tuần', durationLabel: 'Khung & Skin: 7 ngày' },
+  month: { title: 'Chu kỳ Tháng', durationLabel: 'Khung & Skin: Vĩnh viễn' },
+  year: { title: 'Chu kỳ Năm', durationLabel: 'Khung & Skin: Vĩnh viễn' },
+}
+
+const PET_PERIOD_LABELS: Record<PetHonorPeriod, string> = {
+  week: 'Chu kỳ Tuần',
+  month: 'Chu kỳ Tháng',
 }
 
 const PLACE_BADGE_CLASSES: Record<1 | 2 | 3, string> = {
@@ -101,31 +102,33 @@ const PLACE_BADGE_CLASSES: Record<1 | 2 | 3, string> = {
 
 const SCOPES: readonly HonorScope[] = ['class', 'center']
 const PERIODS: readonly HonorPeriod[] = ['week', 'month', 'year']
+const PET_PERIODS: readonly PetHonorPeriod[] = ['week', 'month']
 
-/**
- * Desktop-friendly Top 3 honor reward configurator with 2-scope tab switcher,
- * 3-column period layout, live dirty tracking, and clear Pet/Frame previews.
- */
-export function HonorRewardConfigSection({
-  config,
-  savedConfig,
-  isSaving,
-  onChangeTier,
-  onResetToSaved,
-  onResetToDefault,
-  onSave,
-}: HonorRewardConfigSectionProps) {
-  const [activeScope, setActiveScope] = useState<HonorScope>('class')
-  const baseId = useId()
+const CONTROL_INPUT_CLASS =
+  'h-10 w-full rounded-xl border border-ink/15 bg-cream px-3 text-sm font-bold text-ink tabular-nums outline-none transition focus:border-button focus:ring-2 focus:ring-button/30 disabled:cursor-not-allowed disabled:opacity-50'
+
+const CONTROL_SELECT_CLASS =
+  'h-10 w-full appearance-none rounded-xl border border-ink/15 bg-cream py-1.5 pr-9 pl-3 text-xs font-medium text-ink outline-none transition focus:border-button focus:ring-2 focus:ring-button/30'
+
+function ScopeSegmentedSwitcher({
+  baseId,
+  activeScope,
+  dirtyByScope,
+  requirementText,
+  ariaLabel,
+  onSelectScope,
+}: {
+  baseId: string
+  activeScope: HonorScope
+  dirtyByScope: Record<HonorScope, boolean>
+  requirementText: string
+  ariaLabel: string
+  onSelectScope: (scope: HonorScope) => void
+}) {
   const tabRefs = useRef<Record<HonorScope, HTMLButtonElement | null>>({
     class: null,
     center: null,
   })
-
-  const classDirty = !isHonorScopeConfigEqual(config.class, savedConfig.class)
-  const centerDirty = !isHonorScopeConfigEqual(config.center, savedConfig.center)
-  const isDirty = classDirty || centerDirty
-  const isAlreadyDefault = isHonorConfigEqual(config, DEFAULT_HONOR_REWARD_CONFIG)
 
   function handleTabKeyDown(event: KeyboardEvent<HTMLButtonElement>, currentScope: HonorScope) {
     const idx = SCOPES.indexOf(currentScope)
@@ -137,194 +140,214 @@ export function HonorRewardConfigSection({
 
     if (!nextScope) return
     event.preventDefault()
-    setActiveScope(nextScope)
+    onSelectScope(nextScope)
     tabRefs.current[nextScope]?.focus()
   }
 
-  const activeScopeMeta = SCOPE_META[activeScope]
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div
+        role="tablist"
+        aria-label={ariaLabel}
+        className="inline-flex flex-wrap items-center rounded-full bg-paper-2 p-1"
+      >
+        {SCOPES.map((scope) => {
+          const selected = activeScope === scope
+          return (
+            <button
+              key={scope}
+              ref={(el) => {
+                tabRefs.current[scope] = el
+              }}
+              id={`${baseId}-tab-${scope}`}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              aria-controls={`${baseId}-panel-${scope}`}
+              tabIndex={selected ? 0 : -1}
+              onClick={() => onSelectScope(scope)}
+              onKeyDown={(e) => handleTabKeyDown(e, scope)}
+              className={cn(
+                'inline-flex h-8 items-center gap-2 rounded-full px-3.5 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50',
+                selected ? 'bg-cream text-ink shadow-xs' : 'text-ink-soft hover:text-ink',
+              )}
+            >
+              {SCOPE_LABELS[scope]}
+              {dirtyByScope[scope] ? (
+                <span className="size-2 rounded-full bg-warn" aria-label="Có thay đổi chưa lưu" />
+              ) : null}
+            </button>
+          )
+        })}
+      </div>
+      <p className="text-xs text-ink-soft">{requirementText}</p>
+    </div>
+  )
+}
+
+/**
+ * Operate-mode Top 3 study honor reward configurator with segmented scope switcher
+ * and single-open cycle accordion (collapsed by default) using flat 3-row tables.
+ */
+export function HonorRewardConfigSection({
+  config,
+  savedConfig,
+  isSaving,
+  hasOtherUnsavedChanges = false,
+  canSave,
+  onChangeTier,
+  onResetToSaved,
+  onResetToDefault,
+  onSave,
+}: HonorRewardConfigSectionProps) {
+  const [activeScope, setActiveScope] = useState<HonorScope>('class')
+  const [openPeriod, setOpenPeriod] = useState<HonorPeriod | null>(null)
+  const baseId = useId()
+
+  const classDirty = !isHonorScopeConfigEqual(config.class, savedConfig.class)
+  const centerDirty = !isHonorScopeConfigEqual(config.center, savedConfig.center)
+  const isDirty = classDirty || centerDirty
+  const isAlreadyDefault =
+    isHonorScopeConfigEqual(config.class, DEFAULT_HONOR_REWARD_CONFIG.class) &&
+    isHonorScopeConfigEqual(config.center, DEFAULT_HONOR_REWARD_CONFIG.center)
+  const saveEnabled = canSave ?? isDirty
+
+  function selectScope(next: HonorScope) {
+    setActiveScope(next)
+    setOpenPeriod(null)
+  }
 
   return (
-    <section className="space-y-4">
-      <Card className="p-5 sm:p-6">
-        {/* Header & Action Toolbar */}
-        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-gold/25 pb-4">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <h2 className="serif text-2xl text-ink">Cấu hình mức điểm thưởng Top 3</h2>
-              {isDirty ? (
-                <Badge tone="warn">Chưa lưu thay đổi</Badge>
-              ) : null}
-            </div>
-            <p className="mt-1 text-xs text-ink-soft">
-              Thay đổi áp dụng cho các kỳ chốt tự động và chốt sớm kế tiếp. Chọn phạm vi để chỉnh chi tiết từng chu kỳ.
-            </p>
-          </div>
-
+    <Card className="space-y-5 p-5 sm:p-6">
+      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-ink/10 pb-4">
+        <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              variant="paper"
-              className="px-3.5 py-2 text-xs"
-              disabled={isSaving || isAlreadyDefault}
-              onClick={onResetToDefault}
-              title="Khôi phục bộ giá trị mặc định của hệ thống"
-            >
-              <RotateCcw className="size-3.5" /> Mặc định
-            </Button>
-            {isDirty ? (
-              <Button
-                type="button"
-                variant="ghost"
-                className="px-3.5 py-2 text-xs"
-                disabled={isSaving}
-                onClick={onResetToSaved}
-              >
-                <Undo2 className="size-3.5" /> Hoàn tác
-              </Button>
-            ) : null}
-            <Button
-              type="button"
-              variant="gold"
-              loading={isSaving}
-              onClick={onSave}
-            >
-              {isSaving ? null : <Save className="size-4" />}
-              {isSaving ? 'Đang lưu…' : 'Lưu cấu hình thưởng'}
-            </Button>
+            <h2 className="serif text-2xl text-ink">Cấu hình giải Top 3 Học tập</h2>
+            {isDirty ? <Badge tone="warn">Chưa lưu</Badge> : null}
           </div>
+          <p className="mt-1 text-xs text-ink-soft">
+            {hasOtherUnsavedChanges && !isDirty
+              ? 'Đang có thay đổi chưa lưu ở mục Giải BXH Pet.'
+              : 'Chọn một chu kỳ bên dưới để mở và chỉnh phần thưởng Top 1–3.'}
+          </p>
         </div>
 
-        {/* 2-Card Scope Switcher */}
-        <div
-          role="tablist"
-          aria-label="Phạm vi cấu hình thưởng xếp hạng"
-          className="mt-5 grid gap-3 md:grid-cols-2"
-        >
-          {SCOPES.map((scope) => {
-            const meta = SCOPE_META[scope]
-            const selected = activeScope === scope
-            const scopeDirty = scope === 'class' ? classDirty : centerDirty
-            const tabId = `${baseId}-tab-${scope}`
-            const panelId = `${baseId}-panel-${scope}`
-            const ScopeIcon = scope === 'center' ? Crown : Trophy
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="paper"
+            className="h-10 px-4 py-0 text-xs"
+            disabled={isSaving || isAlreadyDefault}
+            onClick={onResetToDefault}
+            title="Khôi phục bộ giá trị mặc định cho BXH Học tập"
+          >
+            <RotateCcw className="size-3.5" /> Mặc định
+          </Button>
+          {isDirty ? (
+            <Button
+              type="button"
+              variant="ghost"
+              className="h-10 px-4 py-0 text-xs"
+              disabled={isSaving}
+              onClick={onResetToSaved}
+            >
+              <Undo2 className="size-3.5" /> Hoàn tác
+            </Button>
+          ) : null}
+          <Button
+            type="button"
+            variant="gold"
+            className="h-10 px-4 py-0 text-xs"
+            loading={isSaving}
+            disabled={!saveEnabled}
+            onClick={onSave}
+          >
+            {isSaving ? null : <Save className="size-3.5" />}
+            {isSaving ? 'Đang lưu…' : 'Lưu cấu hình'}
+          </Button>
+        </div>
+      </div>
 
-            return (
+      <ScopeSegmentedSwitcher
+        baseId={baseId}
+        activeScope={activeScope}
+        dirtyByScope={{ class: classDirty, center: centerDirty }}
+        requirementText={STUDY_SCOPE_REQUIREMENTS[activeScope]}
+        ariaLabel="Phạm vi cấu hình thưởng học tập"
+        onSelectScope={selectScope}
+      />
+
+      <div
+        id={`${baseId}-panel-${activeScope}`}
+        role="tabpanel"
+        aria-labelledby={`${baseId}-tab-${activeScope}`}
+        className="divide-y divide-ink/10 overflow-hidden rounded-2xl border border-ink/12 bg-cream"
+      >
+        {PERIODS.map((period) => {
+          const pMeta = PERIOD_META[period]
+          const tiers = config[activeScope][period]
+          const savedTiers = savedConfig[activeScope][period]
+          const isOpen = openPeriod === period
+          const periodDirty = !isHonorPeriodConfigEqual(tiers, savedTiers)
+          const orderWarning = hasNonDecreasingPointIssue(tiers)
+          const panelId = `${baseId}-${activeScope}-${period}-body`
+
+          return (
+            <div key={period}>
               <button
-                key={scope}
-                ref={(el) => {
-                  tabRefs.current[scope] = el
-                }}
-                id={tabId}
                 type="button"
-                role="tab"
-                aria-selected={selected}
+                aria-expanded={isOpen}
                 aria-controls={panelId}
-                tabIndex={selected ? 0 : -1}
-                onClick={() => setActiveScope(scope)}
-                onKeyDown={(e) => handleTabKeyDown(e, scope)}
+                onClick={() => setOpenPeriod((prev) => (prev === period ? null : period))}
                 className={cn(
-                  'group flex flex-col justify-between gap-3 rounded-2xl border p-4 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50',
-                  selected
-                    ? 'border-button bg-teal-soft/55 shadow-xs ring-1 ring-button/20'
-                    : 'border-gold/30 bg-paper hover:border-gold-deep/40 hover:bg-paper-2/60',
+                  'flex w-full flex-wrap items-center justify-between gap-3 px-4 py-3.5 text-left transition hover:bg-paper/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-button/50',
+                  isOpen && 'bg-paper/60',
                 )}
               >
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="flex items-center gap-2.5">
-                    <span
-                      className={cn(
-                        'grid size-9 shrink-0 place-items-center rounded-xl border',
-                        selected
-                          ? 'border-button/30 bg-button text-button-ink'
-                          : 'border-gold/35 bg-cream text-gold-deep',
-                      )}
-                    >
-                      <ScopeIcon className="size-4.5" />
-                    </span>
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="serif text-lg font-semibold text-ink">{meta.title}</span>
-                        {scopeDirty ? (
-                          <span className="rounded-full border border-warn/35 bg-warn-soft px-2 py-0.5 text-[11px] font-bold text-warn">
-                            Đã sửa
-                          </span>
-                        ) : null}
-                      </div>
-                      <p className="text-xs text-ink-soft">{meta.description}</p>
-                    </div>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-bold text-ink">{pMeta.title}</span>
+                    {periodDirty ? <Badge tone="warn">Đã sửa</Badge> : null}
+                    {orderWarning ? (
+                      <span
+                        role="img"
+                        aria-label="Thứ tự điểm chưa giảm dần"
+                        title="Điểm hạng thấp đang lớn hơn hạng cao"
+                        className="inline-flex text-warn"
+                      >
+                        <AlertTriangle className="size-4" aria-hidden="true" />
+                      </span>
+                    ) : null}
                   </div>
-                  <Badge tone={scope === 'center' ? 'warn' : 'teal'} className="shrink-0">
-                    {meta.requirementBadge}
-                  </Badge>
+                  <p className="mt-0.5 text-xs text-ink-soft">{pMeta.durationLabel}</p>
                 </div>
 
-                {/* Quick 3-period summary pills */}
-                <div className="grid grid-cols-3 gap-2">
-                  {PERIODS.map((p) => (
-                    <div
-                      key={p}
-                      className={cn(
-                        'rounded-xl border px-2.5 py-1.5',
-                        selected ? 'border-gold/35 bg-cream/90' : 'border-gold/25 bg-cream/70',
-                      )}
-                    >
-                      <p className="text-[11px] font-semibold tracking-wide text-ink-soft uppercase">
-                        {p === 'week' ? 'Tuần' : p === 'month' ? 'Tháng' : 'Năm'}
-                      </p>
-                      <p className="mt-0.5 truncate text-xs font-bold text-ink tabular-nums">
-                        {formatPeriodPointsSummary(config[scope][p])}
-                      </p>
-                    </div>
-                  ))}
+                <div className="flex items-center gap-3">
+                  <span className="text-xs font-bold text-ink tabular-nums">
+                    {formatPeriodPointsSummary(tiers)}
+                  </span>
+                  <ChevronDown
+                    aria-hidden="true"
+                    className={cn('size-4 shrink-0 text-ink-soft transition-transform duration-200', isOpen && 'rotate-180')}
+                  />
                 </div>
               </button>
-            )
-          })}
-        </div>
 
-        {/* Active Scope Tab Panel: Full-Width 3-Column Period Grid */}
-        <div
-          id={`${baseId}-panel-${activeScope}`}
-          role="tabpanel"
-          aria-labelledby={`${baseId}-tab-${activeScope}`}
-          className="mt-5"
-        >
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs font-semibold text-ink-soft">
-              Đang chỉnh: <span className="font-bold text-ink">{activeScopeMeta.title}</span> ({activeScopeMeta.requirementBadge})
-            </p>
-            <p className="text-xs text-ink-soft">
-              Nhập điểm thưởng từ 0 đến {MAX_HONOR_REWARD_POINTS.toLocaleString('vi-VN')} điểm
-            </p>
-          </div>
-
-          <div className="grid gap-4 lg:grid-cols-3">
-            {PERIODS.map((period) => {
-              const pMeta = PERIOD_META[period]
-              const tiers = config[activeScope][period]
-              const orderWarning = hasNonDecreasingPointIssue(tiers)
-
-              return (
-                <div
-                  key={period}
-                  className="flex flex-col rounded-2xl border border-gold/30 bg-paper p-4"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gold/25 pb-3">
-                    <h3 className="text-sm font-bold tracking-wide text-ink uppercase">
-                      {pMeta.title}
-                    </h3>
-                    <span className="rounded-full border border-gold/35 bg-cream px-2.5 py-0.5 text-xs font-medium text-ink-soft">
-                      {pMeta.durationLabel}
-                    </span>
+              {isOpen ? (
+                <div id={panelId} className="border-t border-ink/10 bg-paper/45">
+                  <div className="hidden border-b border-ink/10 px-4 py-2.5 text-xs font-semibold text-ink-soft md:grid md:grid-cols-[200px_140px_1fr_1fr] md:gap-3">
+                    <span>Hạng &amp; Khung</span>
+                    <span>Điểm thưởng</span>
+                    <span>Skin Pet</span>
+                    <span>Trứng Pet</span>
                   </div>
 
-                  <div className="mt-3 grid gap-3 md:grid-cols-3 lg:grid-cols-1">
+                  <div className="divide-y divide-ink/10">
                     {tiers.map((tier) => (
-                      <TierConfigCard
+                      <StudyTierRow
                         key={tier.place}
                         scope={activeScope}
                         period={period}
-                        shortDuration={pMeta.shortDuration}
                         tier={tier}
                         onChange={(patch) => onChangeTier(activeScope, period, tier.place, patch)}
                       />
@@ -334,110 +357,78 @@ export function HonorRewardConfigSection({
                   {orderWarning ? (
                     <div
                       role="note"
-                      className="mt-3 flex items-start gap-2 rounded-xl border border-warn/35 bg-warn-soft px-3 py-2 text-xs text-warn"
+                      className="flex items-start gap-2 border-t border-warn/25 bg-warn-soft px-4 py-2.5 text-xs text-warn"
                     >
                       <AlertTriangle className="mt-0.5 size-4 shrink-0" />
                       <span>Lưu ý: Điểm của hạng thấp đang lớn hơn hạng cao hơn trong chu kỳ này.</span>
                     </div>
                   ) : null}
                 </div>
-              )
-            })}
-          </div>
-        </div>
-      </Card>
-    </section>
+              ) : null}
+            </div>
+          )
+        })}
+      </div>
+    </Card>
   )
 }
 
-function TierConfigCard({
+function StudyTierRow({
   scope,
   period,
-  shortDuration,
   tier,
   onChange,
 }: {
   scope: HonorScope
   period: HonorPeriod
-  shortDuration: string
   tier: RewardTierConfig
   onChange: (patch: TierPatch) => void
 }) {
   const frame = getFrameDef(tier.frameId)
   const skinId = tier.petSkinId ?? 'none'
-  const skin = getPetSkinDef(skinId)
-  const egg = tier.petEggId ? getPetEggDef(tier.petEggId) : undefined
 
   return (
-    <div className="space-y-3 rounded-xl border border-gold/25 bg-cream p-3.5 shadow-[0_2px_10px_rgba(15,23,42,0.03)]">
-      {/* Header Row: Frame Avatar + Rank Pill + Frame Name */}
-      <div className="flex items-center gap-3">
-        <FramedAvatar size={40} frameId={tier.frameId} name={`#${tier.place}`} />
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span
-              className={cn(
-                'inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-bold',
-                PLACE_BADGE_CLASSES[tier.place],
-              )}
-            >
-              TOP {tier.place}
-            </span>
-            <span className="rounded-full border border-gold/30 bg-paper px-2 py-0.5 text-xs font-medium text-ink-soft">
-              {shortDuration}
-            </span>
-          </div>
-          <p className="mt-1 truncate text-sm font-semibold text-ink" title={frame.name}>
+    <div className="grid grid-cols-1 gap-3 px-4 py-3 md:grid-cols-[200px_140px_1fr_1fr] md:items-center">
+      <div className="flex min-w-0 items-center gap-2.5">
+        <FramedAvatar size={34} frameId={tier.frameId} name={`#${tier.place}`} />
+        <div className="min-w-0">
+          <span
+            className={cn(
+              'inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-bold',
+              PLACE_BADGE_CLASSES[tier.place],
+            )}
+          >
+            Top {tier.place}
+          </span>
+          <p className="mt-0.5 truncate text-xs font-semibold text-ink" title={frame.name}>
             {frame.name}
           </p>
         </div>
       </div>
 
-      {/* Row 1: Points Input */}
-      <div className="flex items-center justify-between gap-2 rounded-xl border border-gold/25 bg-paper/70 px-3 py-2">
-        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-soft">
-          <Coins className="size-3.5 text-warn" /> Điểm thưởng
-        </span>
-        <div className="inline-flex items-center gap-1.5">
-          <span className="text-xs font-bold text-olive">+</span>
-          <input
-            type="number"
-            aria-label={`Điểm thưởng Top ${tier.place} ${scope} ${period}`}
-            min={0}
-            max={MAX_HONOR_REWARD_POINTS}
-            step={10}
-            value={tier.points}
-            onFocus={(e) => e.currentTarget.select()}
-            onChange={(e) => onChange({ points: clampRewardPoints(e.target.value) })}
-            className="h-9 w-24 rounded-lg border border-gold/45 bg-cream px-2.5 text-right text-sm font-bold text-ink tabular-nums outline-none transition focus:border-button focus:ring-2 focus:ring-button/30"
-          />
-          <span className="text-xs font-medium text-ink-soft">điểm</span>
-        </div>
+      <div>
+        <span className="mb-1 block text-xs font-medium text-ink-soft md:hidden">Điểm thưởng</span>
+        <input
+          type="number"
+          aria-label={`Điểm thưởng Top ${tier.place} ${scope} ${period}`}
+          min={0}
+          max={MAX_HONOR_REWARD_POINTS}
+          step={10}
+          value={tier.points}
+          onFocus={(e) => e.currentTarget.select()}
+          onChange={(e) => onChange({ points: clampRewardPoints(e.target.value) })}
+          className={cn(CONTROL_INPUT_CLASS, 'text-right')}
+        />
       </div>
 
-      {/* Row 2: Pet Skin Select (Full Width) */}
-      <div className="space-y-1.5">
-        <div className="flex items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-soft">
-            <Sparkles className="size-3.5 text-gold-deep" /> Skin Pet
-          </span>
-          <span
-            className={cn(
-              'rounded-full border px-2 py-0.5 text-xs font-medium',
-              skinId === 'none'
-                ? 'border-gold/30 bg-paper text-ink-soft'
-                : 'border-warn/35 bg-warn-soft text-warn',
-            )}
-          >
-            {skinId === 'none' ? 'Không tặng' : `${skin.badge ?? '✦'} Độc quyền`}
-          </span>
-        </div>
+      <div>
+        <span className="mb-1 block text-xs font-medium text-ink-soft md:hidden">Skin Pet</span>
         <div className="relative">
           <select
             aria-label={`Skin Pet Top ${tier.place} ${scope} ${period}`}
             value={skinId}
             onChange={(e) => onChange({ petSkinId: e.target.value as PetSkinId })}
-            className="h-10 w-full appearance-none rounded-xl border border-gold/35 bg-cream py-1.5 pr-9 pl-3 text-xs font-medium text-ink outline-none transition focus:border-button focus:ring-2 focus:ring-button/30"
+            className={CONTROL_SELECT_CLASS}
           >
             {PET_SKINS.map((sk) => (
               <option key={sk.id} value={sk.id} className="bg-cream text-ink">
@@ -452,27 +443,8 @@ function TierConfigCard({
         </div>
       </div>
 
-      {/* Row 3: Pet Egg Select (Full Width) */}
-      <div className="space-y-1.5">
-        <div className="flex items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-soft">
-            <Egg className="size-3.5 text-olive" /> Trứng Pet
-          </span>
-          {egg ? (
-            <span
-              className={cn(
-                'rounded-full border px-2 py-0.5 text-xs font-semibold',
-                RARITY_PILL_CLASSES[egg.rarity],
-              )}
-            >
-              {PET_RARITY_META[egg.rarity].label} · {egg.hatchRequiredPoints}đ ấp
-            </span>
-          ) : (
-            <span className="rounded-full border border-gold/30 bg-paper px-2 py-0.5 text-xs font-medium text-ink-soft">
-              Không tặng
-            </span>
-          )}
-        </div>
+      <div>
+        <span className="mb-1 block text-xs font-medium text-ink-soft md:hidden">Trứng Pet</span>
         <div className="relative">
           <select
             aria-label={`Trứng Pet Top ${tier.place} ${scope} ${period}`}
@@ -482,7 +454,7 @@ function TierConfigCard({
                 petEggId: e.target.value ? (e.target.value as PetEggId) : null,
               })
             }
-            className="h-10 w-full appearance-none rounded-xl border border-gold/35 bg-cream py-1.5 pr-9 pl-3 text-xs font-medium text-ink outline-none transition focus:border-button focus:ring-2 focus:ring-button/30"
+            className={CONTROL_SELECT_CLASS}
           >
             <option value="" className="bg-cream text-ink">
               Không tặng Trứng
@@ -498,6 +470,283 @@ function TierConfigCard({
             className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-ink-soft"
           />
         </div>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * Operate-mode Top 3 pet honor reward configurator matching HonorRewardConfigSection:
+ * segmented scope switcher and single-open cycle accordion with flat 3-row tables.
+ */
+export function PetRewardConfigSection({
+  config,
+  savedConfig,
+  isSaving,
+  hasOtherUnsavedChanges = false,
+  canSave,
+  onChangeTier,
+  onResetToSaved,
+  onResetToDefault,
+  onSave,
+}: PetRewardConfigSectionProps) {
+  const [activeScope, setActiveScope] = useState<HonorScope>('class')
+  const [openPeriod, setOpenPeriod] = useState<PetHonorPeriod | null>(null)
+  const baseId = useId()
+
+  const classDirty = !isPetScopeConfigEqual(config.class, savedConfig.class)
+  const centerDirty = !isPetScopeConfigEqual(config.center, savedConfig.center)
+  const isDirty = classDirty || centerDirty
+  const isAlreadyDefault = isPetConfigEqual(config, DEFAULT_PET_HONOR_REWARD_CONFIG)
+  const saveEnabled = canSave ?? isDirty
+
+  function selectScope(next: HonorScope) {
+    setActiveScope(next)
+    setOpenPeriod(null)
+  }
+
+  return (
+    <Card className="space-y-5 p-5 sm:p-6">
+      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-ink/10 pb-4">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="serif text-2xl text-ink">Cấu hình giải Top 3 BXH Pet</h2>
+            {isDirty ? <Badge tone="warn">Chưa lưu</Badge> : null}
+          </div>
+          <p className="mt-1 text-xs text-ink-soft">
+            {hasOtherUnsavedChanges && !isDirty
+              ? 'Đang có thay đổi chưa lưu ở mục Giải BXH Học tập.'
+              : 'Chọn một chu kỳ bên dưới để mở và chỉnh điểm thưởng & vật phẩm Pet Top 1–3.'}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="paper"
+            className="h-10 px-4 py-0 text-xs"
+            disabled={isSaving || isAlreadyDefault}
+            onClick={onResetToDefault}
+            title="Khôi phục bộ giá trị mặc định cho BXH Pet"
+          >
+            <RotateCcw className="size-3.5" /> Mặc định
+          </Button>
+          {isDirty ? (
+            <Button
+              type="button"
+              variant="ghost"
+              className="h-10 px-4 py-0 text-xs"
+              disabled={isSaving}
+              onClick={onResetToSaved}
+            >
+              <Undo2 className="size-3.5" /> Hoàn tác
+            </Button>
+          ) : null}
+          <Button
+            type="button"
+            variant="gold"
+            className="h-10 px-4 py-0 text-xs"
+            loading={isSaving}
+            disabled={!saveEnabled}
+            onClick={onSave}
+          >
+            {isSaving ? null : <Save className="size-3.5" />}
+            {isSaving ? 'Đang lưu…' : 'Lưu cấu hình'}
+          </Button>
+        </div>
+      </div>
+
+      <ScopeSegmentedSwitcher
+        baseId={baseId}
+        activeScope={activeScope}
+        dirtyByScope={{ class: classDirty, center: centerDirty }}
+        requirementText={PET_SCOPE_REQUIREMENTS[activeScope]}
+        ariaLabel="Phạm vi cấu hình thưởng Pet"
+        onSelectScope={selectScope}
+      />
+
+      <div
+        id={`${baseId}-panel-${activeScope}`}
+        role="tabpanel"
+        aria-labelledby={`${baseId}-tab-${activeScope}`}
+        className="divide-y divide-ink/10 overflow-hidden rounded-2xl border border-ink/12 bg-cream"
+      >
+        {PET_PERIODS.map((period) => {
+          const tiers = config[activeScope][period]
+          const savedTiers = savedConfig[activeScope][period]
+          const isOpen = openPeriod === period
+          const periodDirty = !isPetPeriodConfigEqual(tiers, savedTiers)
+          const orderWarning = hasPetNonDecreasingPointIssue(tiers)
+          const attachedCount = tiers.filter((t) => Boolean(t.itemId) && t.itemQty > 0).length
+          const panelId = `${baseId}-${activeScope}-${period}-body`
+
+          return (
+            <div key={period}>
+              <button
+                type="button"
+                aria-expanded={isOpen}
+                aria-controls={panelId}
+                onClick={() => setOpenPeriod((prev) => (prev === period ? null : period))}
+                className={cn(
+                  'flex w-full flex-wrap items-center justify-between gap-3 px-4 py-3.5 text-left transition hover:bg-paper/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-button/50',
+                  isOpen && 'bg-paper/60',
+                )}
+              >
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-bold text-ink">{PET_PERIOD_LABELS[period]}</span>
+                    {periodDirty ? <Badge tone="warn">Đã sửa</Badge> : null}
+                    {orderWarning ? (
+                      <span
+                        role="img"
+                        aria-label="Thứ tự điểm chưa giảm dần"
+                        title="Điểm hạng thấp đang lớn hơn hạng cao"
+                        className="inline-flex text-warn"
+                      >
+                        <AlertTriangle className="size-4" aria-hidden="true" />
+                      </span>
+                    ) : null}
+                  </div>
+                  <p className="mt-0.5 text-xs text-ink-soft tabular-nums">
+                    {attachedCount}/3 hạng kèm vật phẩm
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-3">
+                  <span className="text-xs font-bold text-ink tabular-nums">
+                    {formatPetPeriodPointsSummary(tiers)}
+                  </span>
+                  <ChevronDown
+                    aria-hidden="true"
+                    className={cn('size-4 shrink-0 text-ink-soft transition-transform duration-200', isOpen && 'rotate-180')}
+                  />
+                </div>
+              </button>
+
+              {isOpen ? (
+                <div id={panelId} className="border-t border-ink/10 bg-paper/45">
+                  <div className="hidden border-b border-ink/10 px-4 py-2.5 text-xs font-semibold text-ink-soft md:grid md:grid-cols-[96px_140px_1fr_96px] md:gap-3">
+                    <span>Hạng</span>
+                    <span>Điểm thưởng</span>
+                    <span>Vật phẩm Pet</span>
+                    <span>Số lượng</span>
+                  </div>
+
+                  <div className="divide-y divide-ink/10">
+                    {tiers.map((tier) => (
+                      <PetTierRow
+                        key={tier.place}
+                        scope={activeScope}
+                        period={period}
+                        tier={tier}
+                        onChange={(patch) => onChangeTier(activeScope, period, tier.place, patch)}
+                      />
+                    ))}
+                  </div>
+
+                  {orderWarning ? (
+                    <div
+                      role="note"
+                      className="flex items-start gap-2 border-t border-warn/25 bg-warn-soft px-4 py-2.5 text-xs text-warn"
+                    >
+                      <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+                      <span>Lưu ý: Điểm của hạng thấp đang lớn hơn hạng cao hơn trong chu kỳ này.</span>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+          )
+        })}
+      </div>
+    </Card>
+  )
+}
+
+function PetTierRow({
+  scope,
+  period,
+  tier,
+  onChange,
+}: {
+  scope: HonorScope
+  period: PetHonorPeriod
+  tier: PetHonorRewardTier
+  onChange: (patch: PetTierPatch) => void
+}) {
+  return (
+    <div className="grid grid-cols-1 gap-3 px-4 py-3 md:grid-cols-[96px_140px_1fr_96px] md:items-center">
+      <div>
+        <span
+          className={cn(
+            'inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-bold',
+            PLACE_BADGE_CLASSES[tier.place],
+          )}
+        >
+          Top {tier.place}
+        </span>
+      </div>
+
+      <div>
+        <span className="mb-1 block text-xs font-medium text-ink-soft md:hidden">Điểm thưởng</span>
+        <input
+          type="number"
+          aria-label={`Điểm thưởng Pet ${scope} ${period} top ${tier.place}`}
+          min={0}
+          max={MAX_HONOR_REWARD_POINTS}
+          step={10}
+          value={tier.points}
+          onFocus={(e) => e.currentTarget.select()}
+          onChange={(e) => onChange({ points: clampRewardPoints(e.target.value) })}
+          className={cn(CONTROL_INPUT_CLASS, 'text-right')}
+        />
+      </div>
+
+      <div>
+        <span className="mb-1 block text-xs font-medium text-ink-soft md:hidden">Vật phẩm Pet</span>
+        <div className="flex items-center gap-2">
+          {tier.itemId ? <PetItemIcon itemId={tier.itemId} size="xs" className="shrink-0" /> : null}
+          <div className="relative min-w-0 flex-1">
+            <select
+              aria-label={`Vật phẩm Pet ${scope} ${period} top ${tier.place}`}
+              value={tier.itemId ?? ''}
+              onChange={(e) =>
+                onChange({
+                  itemId: (e.target.value || null) as PetInventoryItemId | null,
+                })
+              }
+              className={CONTROL_SELECT_CLASS}
+            >
+              <option value="" className="bg-cream text-ink">
+                Không kèm
+              </option>
+              {PET_INVENTORY_ITEM_IDS.map((id) => (
+                <option key={id} value={id} className="bg-cream text-ink">
+                  {getPetItemLabel(id)}
+                </option>
+              ))}
+            </select>
+            <ChevronDown
+              aria-hidden="true"
+              className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-ink-soft"
+            />
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <span className="mb-1 block text-xs font-medium text-ink-soft md:hidden">Số lượng</span>
+        <input
+          type="number"
+          aria-label={`Số lượng vật phẩm Pet ${scope} ${period} top ${tier.place}`}
+          min={0}
+          max={MAX_PET_REWARD_ITEM_QTY}
+          disabled={!tier.itemId}
+          value={tier.itemId ? tier.itemQty : 0}
+          onFocus={(e) => e.currentTarget.select()}
+          onChange={(e) => onChange({ itemQty: clampPetItemQty(e.target.value) })}
+          className={cn(CONTROL_INPUT_CLASS, 'text-center')}
+        />
       </div>
     </div>
   )

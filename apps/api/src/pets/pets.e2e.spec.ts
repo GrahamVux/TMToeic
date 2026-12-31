@@ -328,4 +328,47 @@ describe('Pet system (e2e on PGlite)', () => {
     // Delete custom quest -> 204
     expect((await admin.delete(`/admin/pets/quests/${questId}`)).status).toBe(204)
   })
+
+  it('serves pet leaderboards excluding ADMIN, handles both modes/scopes, and settles Top 3 Pet rewards idempotently', async () => {
+    // Student leaderboard works and excludes ADMIN (who auto-owns all 22 Lv.30 pets)
+    const studentBoard = await student.get('/me/honor/pets')
+    expect(studentBoard.status).toBe(200)
+    const centerStrongest = studentBoard.body.boards.center.strongest.entries as Array<{ userId: string; score: number }>
+    expect(centerStrongest.length).toBeGreaterThanOrEqual(1)
+    expect(centerStrongest.every((e) => e.userId === studentId || e.score > 0)).toBe(true)
+    expect(studentBoard.body.boards.center.strongest.you?.userId).toBe(studentId)
+    expect(studentBoard.body.boards.center.collector.you?.speciesCount).toBeGreaterThanOrEqual(1)
+
+    // Ensure ADMIN user is NOT listed in staff pet leaderboard
+    const staffBoard = await admin.get('/reports/honor/pets')
+    expect(staffBoard.status).toBe(200)
+    const adminMe = await admin.get('/auth/me')
+    const adminId = adminMe.body.user.id as string
+    expect((staffBoard.body.center.collector.entries as Array<{ userId: string }>).some((e) => e.userId === adminId)).toBe(false)
+
+    // Teacher sees only their own class on /reports/honor/pets and cannot settle
+    const tUser = await admin.post('/users/staff').send({ fullName: 'GV Pet Honor', username: `gv.ph.${Date.now()}`, role: 'TEACHER' })
+    const tLogin = await login(app, tUser.body.user.username as string, tUser.body.temporaryPassword as string)
+    await tLogin.c.post('/auth/change-password').send({ currentPassword: tUser.body.temporaryPassword, newPassword: 'TeacherPass99' })
+    const teacherPetBoard = await tLogin.c.get('/reports/honor/pets')
+    expect(teacherPetBoard.status).toBe(200)
+    expect(teacherPetBoard.body.classes).toHaveLength(0)
+    expect((await tLogin.c.post('/reports/honor/pets/settle').send({ scope: 'center', mode: 'strongest', period: 'week' })).status).toBe(403)
+
+    // Admin settles center strongest week -> awards points + item, duplicate returns 409
+    const beforePts = Number((await student.get('/pets/me')).body.rewardPoints)
+    const settled = await admin.post('/reports/honor/pets/settle').send({ scope: 'center', mode: 'strongest', period: 'week' })
+    expect(settled.status).toBe(201)
+    expect(settled.body.winners.length).toBeGreaterThanOrEqual(1)
+    const winner = settled.body.winners.find((w: { userId: string }) => w.userId === studentId)
+    expect(winner).toBeTruthy()
+    expect(Number((await student.get('/pets/me')).body.rewardPoints)).toBe(beforePts + Number(winner.points))
+
+    const dup = await admin.post('/reports/honor/pets/settle').send({ scope: 'center', mode: 'strongest', period: 'week' })
+    expect(dup.status).toBe(409)
+
+    // Study settlement list does not get polluted by PET_ settlements
+    const studyHonor = await admin.get('/reports/honor')
+    expect((studyHonor.body.settlements as Array<{ cycleKey: string }>).every((s) => !s.cycleKey.startsWith('PET_'))).toBe(true)
+  })
 })

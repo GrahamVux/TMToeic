@@ -311,6 +311,10 @@ export function petManifestUrl(baseUrl?: string): string {
   return `${normalizePetAssetBase(baseUrl)}/models/manifest.json`
 }
 
+export function petItemIconUrl(itemId: PetInventoryItemId, baseUrl?: string): string {
+  return `${normalizePetAssetBase(baseUrl)}/items/${itemId}.webp`
+}
+
 export const PET_EGG_IDS = ['egg-common', 'egg-rare', 'egg-epic', 'egg-legendary'] as const
 export type PetEggId = (typeof PET_EGG_IDS)[number]
 
@@ -398,6 +402,38 @@ export function getPetItemLabel(itemId: string): string {
 }
 
 export const PET_MAX_LEVEL = 50
+
+export const PET_RARITY_POWER: Record<PetRarity, number> = {
+  COMMON: 50,
+  RARE: 120,
+  EPIC: 250,
+  LEGENDARY: 450,
+}
+
+export const PET_SKIN_POWER_BONUS = 50
+
+export function computePetPower(input: {
+  level: number
+  stage: PetStage | number
+  rarity: PetRarity
+  equippedSkinId?: PetSkinId | string | null
+}): number {
+  const lvl = Math.max(1, Math.min(PET_MAX_LEVEL, Math.floor(input.level)))
+  const st = Math.max(1, Math.min(3, Math.floor(input.stage)))
+  const hasSkin = Boolean(input.equippedSkinId && input.equippedSkinId !== 'none')
+  return lvl * 10 + st * 80 + PET_RARITY_POWER[input.rarity] + (hasSkin ? PET_SKIN_POWER_BONUS : 0)
+}
+
+export function computeCollectionScore(
+  pets: ReadonlyArray<{
+    level: number
+    stage: PetStage | number
+    rarity: PetRarity
+    equippedSkinId?: PetSkinId | string | null
+  }>,
+): number {
+  return pets.reduce((sum, p) => sum + computePetPower(p), 0)
+}
 
 export function xpForNextLevel(level: number): number {
   const safe = Math.max(1, Math.floor(level))

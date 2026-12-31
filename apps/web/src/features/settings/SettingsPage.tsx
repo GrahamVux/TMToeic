@@ -10,14 +10,27 @@ import { useDashboard, useSetGoal } from '@/features/dashboard/dashboard.queries
 import { ThemeBackdrop } from '@/features/site/ThemeBackdrop'
 import { useColorMode, useRawSite } from '@/features/site/SiteSettingsProvider'
 import { useSetStudentTheme, useUpdateProfile } from '@/features/site/site.queries'
-import { ApiError } from '@/lib/api'
+import { ApiError, apiAssetUrl } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { useNotifyPrefs, type NotifyKind } from '@/lib/notify-prefs'
-import { GOAL_TRACK_BOUNDS, GOAL_TRACKS, PET_SPECIES, THEME_PRESETS, formatGoal, getPetSpeciesDef, remainingToGoal, resolveThemePreset, type GoalDto, type GoalTrack, type ThemePresetId } from '@toeic/shared'
+import {
+  GOAL_TRACK_BOUNDS,
+  GOAL_TRACKS,
+  PET_SPECIES,
+  THEME_PRESETS,
+  formatGoal,
+  getPetSpeciesDef,
+  getThemePresetLabel,
+  remainingToGoal,
+  type GoalDto,
+  type GoalTrack,
+  type ThemePresetId,
+} from '@toeic/shared'
 import { Check, Lock, Palette, Sparkles } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { AvatarSettings } from './AvatarSettings'
+import { CustomBackgroundSection } from './CustomBackgroundSection'
 
 function Toggle({ checked, onChange, label, hint, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: string; hint: string; disabled?: boolean }) {
   return (
@@ -118,7 +131,7 @@ export function SettingsPage() {
     try {
       const res = await setStudentTheme.mutateAsync(presetId)
       updateUser(res.user)
-      const label = presetId ? THEME_PRESETS.find((p) => p.id === presetId)?.label ?? presetId : 'Mặc định theo lớp học'
+      const label = presetId ? getThemePresetLabel(site, presetId) : 'Mặc định theo lớp học'
       setNotice(flashNotice(`Đã đổi giao diện sang “${label}”.`))
     } catch (err) {
       setNotice(flashError(err instanceof ApiError ? err.message : 'Chủ đề này không còn được mở hoặc không lưu được.'))
@@ -148,7 +161,7 @@ export function SettingsPage() {
   }
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <div className="space-y-6">
       <CornerNotice notice={notice} />
       <header>
         <p className="text-xs text-ink-soft">Trang chủ / Cài đặt cá nhân</p>
@@ -215,11 +228,11 @@ export function SettingsPage() {
               <div className="mt-4 flex items-center gap-2.5 rounded-2xl border border-gold/30 bg-paper px-4 py-3 text-xs text-ink-soft">
                 <Lock className="size-4 shrink-0 text-gold-deep" />
                 <span>
-                  Quản trị viên hiện đang dùng giao diện đồng bộ toàn lớp (<strong>{resolveThemePreset(site.themePreset).label}</strong>).
+                  Quản trị viên hiện đang dùng giao diện đồng bộ toàn lớp (<strong>{getThemePresetLabel(site, site.themePreset)}</strong>).
                 </span>
               </div>
             ) : (
-              <div className="mt-4 grid min-w-0 gap-2.5 sm:grid-cols-2">
+              <div className="mt-4 grid min-w-0 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
                 <button
                   type="button"
                   disabled={readOnlyPreview || setStudentTheme.isPending}
@@ -240,7 +253,7 @@ export function SettingsPage() {
                       {site.backgroundMode === 'sky'
                         ? 'Bầu trời theo giờ VN'
                         : site.backgroundMode === 'gradient'
-                          ? resolveThemePreset(site.themePreset).label
+                          ? getThemePresetLabel(site, site.themePreset)
                           : 'Nền đơn sắc chuẩn'}
                     </span>
                   </span>
@@ -268,14 +281,48 @@ export function SettingsPage() {
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm font-semibold text-ink">{preset.label}</span>
-                        <span className="block truncate text-[11px] text-ink-soft">{preset.subtitle}</span>
                       </span>
                       {selected ? <Check className="size-4 shrink-0 text-gold-deep" /> : null}
                     </button>
                   )
                 })}
+
+                {site.customThemePresets
+                  .filter((p) => site.studentAllowedThemes.includes(p.id))
+                  .map((preset) => {
+                    const selected = user?.themePreset === preset.id
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        disabled={readOnlyPreview || setStudentTheme.isPending}
+                        onClick={() => void pickStudentTheme(preset.id)}
+                        className={cn(
+                          'flex w-full min-w-0 items-center gap-3 rounded-2xl border p-3 text-left transition disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50',
+                          selected
+                            ? 'border-button bg-button-soft ring-2 ring-button/35'
+                            : 'border-gold/35 bg-paper hover:border-gold-deep/60',
+                        )}
+                      >
+                        <span className="relative h-11 w-14 shrink-0 overflow-hidden rounded-xl border border-ink/15 shadow-xs">
+                          <img src={apiAssetUrl(preset.imageUrl)} alt="" className="h-full w-full object-cover" />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-semibold text-ink">{preset.label}</span>
+                        </span>
+                        {selected ? <Check className="size-4 shrink-0 text-gold-deep" /> : null}
+                      </button>
+                    )
+                  })}
               </div>
             )}
+            {user && site.studentAllowedThemes.length > 0 ? (
+              <CustomBackgroundSection
+                userId={user.id}
+                disabled={readOnlyPreview}
+                onNotice={(msg, isError) => setNotice(isError ? flashError(msg) : flashNotice(msg))}
+              />
+            ) : null}
           </div>
         </Card>
       ) : null}

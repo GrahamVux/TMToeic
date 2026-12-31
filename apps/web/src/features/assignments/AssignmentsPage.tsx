@@ -3,6 +3,7 @@ import { PageLoading } from '@/components/ui/LoadingScreen'
 import { Badge, Card, ProgressBar } from '@/components/ui/Primitives'
 import { QueryErrorRedirect } from '@/features/errors/ErrorPages'
 import { partName } from '@/features/exams/exams.queries'
+import { PetItemIcon } from '@/features/pets/PetItemIcon'
 import { VOCAB_GAME_LABELS } from '@/features/study/vocab-game-mix'
 import { getPetItemLabel, type AssignmentDto, type StudentAssignmentStatus } from '@toeic/shared'
 import { Gamepad2, Gift } from 'lucide-react'
@@ -151,7 +152,8 @@ export function AssignmentsPage() {
                       </span>
                     ) : null}
                     {reward.foodId && reward.foodQty > 0 ? (
-                      <span className="rounded-full border border-gold/35 bg-paper-2 px-2.5 py-0.5 text-ink">
+                      <span className="inline-flex items-center gap-1 rounded-full border border-gold/35 bg-paper-2 px-2.5 py-0.5 text-ink">
+                        <PetItemIcon itemId={reward.foodId} size="xs" className="size-4" />
                         +{reward.foodQty} {getPetItemLabel(reward.foodId)}
                       </span>
                     ) : null}

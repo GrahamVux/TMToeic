@@ -1,21 +1,26 @@
 import { Inject, Injectable } from '@nestjs/common'
 import {
   CENTER_MIN_XP,
+  DEFAULT_PET_HONOR_REWARD_CONFIG,
   DEFAULT_SITE_SETTINGS,
   HONOR_TOP_SIZE,
   STREAK_MILESTONES,
   XP_PER_CORRECT,
   assignPodiumPlaces,
+  computeCollectionScore,
+  computePetPower,
   effectiveAvatarFrame,
   effectivePetDisplayStage,
   effectivePetSkin,
   getFrameDef,
+  getPetItemLabel,
   getPetSpeciesDef,
   normalizeHonorRewardConfig,
   rankFromXp,
   streakBonusXp,
   type AdjustUserPointsInput,
   type EarlySettleHonorInput,
+  type EarlySettlePetHonorInput,
   type HonorBoardDto,
   type HonorEntryDto,
   type HonorPeriod,
@@ -24,11 +29,16 @@ import {
   type HonorScopedPeriodDto,
   type HonorSettlementDto,
   type PetCompanionSummaryDto,
+  type PetHonorBoardDto,
+  type PetHonorEntryDto,
+  type PetLeaderboardMode,
   type PetSpeciesId,
   type PetStage,
   type Role,
   type SettlementWinnerDto,
   type StaffHonorDto,
+  type StaffPetClassBoardDto,
+  type StaffPetHonorDto,
 } from '@toeic/shared'
 import { and, desc, eq, isNull, sql } from 'drizzle-orm'
 import { AuditService } from '../audit/audit.service'
@@ -399,11 +409,15 @@ export class HonorRewardsService {
     return settled
   }
 
-  async listSettlements(limit = 15): Promise<HonorSettlementDto[]> {
+  async listSettlements(limit = 30): Promise<HonorSettlementDto[]> {
     const rows = await this.db
       .select()
       .from(honorSettlements)
-      .where(sql`${honorSettlements.cycleKey} <> ${ROLLOUT_CYCLE_KEY} and ${honorSettlements.cycleKey} not like 'STREAK:%'`)
+      .where(
+        sql`${honorSettlements.cycleKey} <> ${ROLLOUT_CYCLE_KEY}
+          and ${honorSettlements.cycleKey} not like 'STREAK:%'
+          and ${honorSettlements.cycleKey} not like 'PET_%'`,
+      )
       .orderBy(desc(honorSettlements.settledAt))
       .limit(limit)
 
@@ -417,6 +431,397 @@ export class HonorRewardsService {
       winners: (Array.isArray(r.winners) ? r.winners : []) as unknown as SettlementWinnerDto[],
       triggeredBy: r.triggeredBy,
       settledAt: r.settledAt.toISOString(),
+    }))
+  }
+
+  async listPetSettlements(limit = 30): Promise<HonorSettlementDto[]> {
+    const rows = await this.db
+      .select()
+      .from(honorSettlements)
+      .where(sql`${honorSettlements.cycleKey} like 'PET_%'`)
+      .orderBy(desc(honorSettlements.settledAt))
+      .limit(limit)
+
+    return rows.map((r) => ({
+      id: r.id,
+      cycleKey: r.cycleKey,
+      scopeKey: r.scopeKey,
+      period: (r.period === 'month' ? 'month' : 'week') as HonorPeriod,
+      classId: r.classId,
+      className: r.className,
+      winners: (Array.isArray(r.winners) ? r.winners : []) as unknown as SettlementWinnerDto[],
+      triggeredBy: r.triggeredBy,
+      settledAt: r.settledAt.toISOString(),
+    }))
+  }
+
+  async petHonorBoard(userId: string, now = new Date()): Promise<PetHonorBoardDto> {
+    const snap = await this.loadPetSnapshot(now)
+    const me = snap.byUser.get(userId)
+    const myClassId = me?.classId ?? null
+    const buildScoped = (mode: PetLeaderboardMode, classId: string | null) => {
+      const ranked = this.rankPetMembers(snap.members, mode, classId)
+      const entries = ranked.slice(0, HONOR_TOP_SIZE).map((r) => ({ ...r, you: r.userId === userId }))
+      const youRaw = ranked.find((r) => r.userId === userId) ?? null
+      const you = youRaw ? { ...youRaw, you: true } : null
+      return { entries, you, participants: ranked.length }
+    }
+
+    return {
+      enabled: snap.enabled,
+      weekStart: snap.bounds.weekStartDay,
+      monthKey: snap.bounds.monthKey,
+      weekEndsAt: snap.bounds.weekEnd.toISOString(),
+      monthEndsAt: snap.bounds.monthEnd.toISOString(),
+      className: me?.className ?? null,
+      boards: {
+        class: {
+          strongest: myClassId ? buildScoped('strongest', myClassId) : { entries: [], you: null, participants: 0 },
+          collector: myClassId ? buildScoped('collector', myClassId) : { entries: [], you: null, participants: 0 },
+        },
+        center: {
+          strongest: buildScoped('strongest', null),
+          collector: buildScoped('collector', null),
+        },
+      },
+      rewardConfig: snap.petConfig,
+    }
+  }
+
+  async staffPetHonor(actor: { id: string; role: Role }, now = new Date()): Promise<StaffPetHonorDto> {
+    const [snap, settlements, classRows] = await Promise.all([
+      this.loadPetSnapshot(now),
+      this.listPetSettlements(30),
+      actor.role === 'TEACHER'
+        ? this.db
+            .select({ id: classes.id, name: classes.name })
+            .from(classTeachers)
+            .innerJoin(classes, eq(classes.id, classTeachers.classId))
+            .where(eq(classTeachers.userId, actor.id))
+            .orderBy(classes.name)
+        : this.db.select({ id: classes.id, name: classes.name }).from(classes).orderBy(classes.name),
+    ])
+
+    const buildBoard = (mode: PetLeaderboardMode, classId: string | null) => {
+      const ranked = this.rankPetMembers(snap.members, mode, classId)
+      return { entries: ranked.slice(0, HONOR_TOP_SIZE), participants: ranked.length }
+    }
+
+    const classBoards: StaffPetClassBoardDto[] = classRows.map((room) => ({
+      classId: room.id,
+      className: room.name,
+      boards: {
+        strongest: buildBoard('strongest', room.id),
+        collector: buildBoard('collector', room.id),
+      },
+    }))
+
+    return {
+      enabled: snap.enabled,
+      weekStart: snap.bounds.weekStartDay,
+      monthKey: snap.bounds.monthKey,
+      weekEndsAt: snap.bounds.weekEnd.toISOString(),
+      monthEndsAt: snap.bounds.monthEnd.toISOString(),
+      center: {
+        strongest: buildBoard('strongest', null),
+        collector: buildBoard('collector', null),
+      },
+      classes: classBoards,
+      rewardConfig: snap.petConfig,
+      settlements,
+    }
+  }
+
+  async settlePetHonor(
+    actorId: string,
+    input: EarlySettlePetHonorInput,
+    ip?: string,
+    now = new Date(),
+  ): Promise<HonorSettlementDto> {
+    const snap = await this.loadPetSnapshot(now)
+    let className: string | null = null
+    if (input.scope === 'class') {
+      if (!input.classId) throw AppException.badRequest('Chọn lớp cần chốt thưởng Pet.')
+      const [room] = await this.db.select({ id: classes.id, name: classes.name }).from(classes).where(eq(classes.id, input.classId)).limit(1)
+      if (!room) throw AppException.notFound('Không tìm thấy lớp')
+      className = room.name
+    }
+
+    const cycleKey = input.period === 'week' ? `PET_WEEK:${snap.bounds.weekStartDay}` : `PET_MONTH:${snap.bounds.monthKey}`
+    const scopeKey =
+      input.scope === 'center' ? `pet_center_${input.mode}` : `pet_class_${input.mode}:${input.classId}`
+    const ranked = this.rankPetMembers(snap.members, input.mode, input.scope === 'class' ? (input.classId ?? null) : null)
+    const tiers = snap.petConfig[input.scope][input.period]
+    const top3 = ranked.filter((r) => r.place <= 3 && r.score > 0).slice(0, 3)
+
+    const winners: SettlementWinnerDto[] = top3.map((entry) => {
+      const tier = tiers.find((t) => t.place === entry.place) ?? tiers[entry.place - 1]!
+      return {
+        place: entry.place as 1 | 2 | 3,
+        userId: entry.userId,
+        name: entry.name,
+        periodXp: 0,
+        petScore: entry.score,
+        points: tier.points,
+        frameId: null,
+        itemId: tier.itemId,
+        itemQty: tier.itemId ? Math.max(1, tier.itemQty) : 0,
+      }
+    })
+
+    const modeLabel = input.mode === 'strongest' ? 'Pet mạnh nhất' : 'Nhà sưu tập Pet'
+    const periodLabel = input.period === 'week' ? 'Tuần' : 'Tháng'
+    const scopeLabel = input.scope === 'center' ? 'Toàn Trung Tâm' : className ?? 'Lớp'
+
+    const settled = await this.db.transaction(async (tx) => {
+      const [row] = await tx
+        .insert(honorSettlements)
+        .values({
+          cycleKey,
+          scopeKey,
+          period: input.period,
+          classId: input.scope === 'class' ? (input.classId ?? null) : null,
+          className,
+          winners: winners as unknown as Array<Record<string, unknown>>,
+          triggeredBy: actorId,
+          settledAt: now,
+        })
+        .onConflictDoNothing({ target: [honorSettlements.cycleKey, honorSettlements.scopeKey] })
+        .returning()
+
+      if (!row) return null
+
+      for (const w of winners) {
+        if (w.points > 0) {
+          await tx
+            .update(users)
+            .set({ rewardPoints: sql`${users.rewardPoints} + ${w.points}`, updatedAt: now })
+            .where(eq(users.id, w.userId))
+          await tx.insert(rewardPointLedger).values({
+            userId: w.userId,
+            delta: w.points,
+            reason: `Top ${w.place} BXH ${modeLabel} (${scopeLabel} · ${periodLabel})`,
+            source: input.period === 'week' ? 'AUTO_WEEK' : 'AUTO_MONTH',
+            createdAt: now,
+          })
+        }
+        if (w.itemId && (w.itemQty ?? 0) > 0) {
+          await tx
+            .insert(userPetInventory)
+            .values({ userId: w.userId, itemId: w.itemId, quantity: w.itemQty!, updatedAt: now })
+            .onConflictDoUpdate({
+              target: [userPetInventory.userId, userPetInventory.itemId],
+              set: {
+                quantity: sql`${userPetInventory.quantity} + ${w.itemQty!}`,
+                updatedAt: now,
+              },
+            })
+        }
+      }
+
+      return {
+        id: row.id,
+        cycleKey: row.cycleKey,
+        scopeKey: row.scopeKey,
+        period: input.period as HonorPeriod,
+        classId: row.classId,
+        className: row.className,
+        winners,
+        triggeredBy: row.triggeredBy,
+        settledAt: row.settledAt.toISOString(),
+      } satisfies HonorSettlementDto
+    })
+
+    if (!settled) {
+      throw AppException.conflict(`BXH ${modeLabel} (${scopeLabel}) kỳ ${periodLabel} đã được chốt rồi.`)
+    }
+
+    await this.audit.log({
+      action: 'PET_HONOR_SETTLED',
+      actorId,
+      entityType: 'honor_settlement',
+      entityId: settled.id,
+      metadata: {
+        cycleKey,
+        scopeKey,
+        mode: input.mode,
+        period: input.period,
+        winners: winners.map((w) => ({
+          userId: w.userId,
+          place: w.place,
+          points: w.points,
+          itemLabel: w.itemId ? getPetItemLabel(w.itemId) : null,
+          itemQty: w.itemQty ?? 0,
+        })),
+      },
+      ip,
+    })
+
+    return settled
+  }
+
+  private async loadPetSnapshot(now: Date) {
+    const iso = now.toISOString()
+    const [settingsRows, boundsRows, studentRows, petRows, skinRows] = await Promise.all([
+      this.db
+        .select({ enabled: siteSettings.honorBoardEnabled, rewardConfig: siteSettings.honorRewardConfig })
+        .from(siteSettings)
+        .limit(1),
+      this.db.execute(sql`
+        select
+          to_char(date_trunc('week', ${iso}::timestamptz at time zone ${TZ_SQL}), 'YYYY-MM-DD') as week_start_day,
+          (date_trunc('week', ${iso}::timestamptz at time zone ${TZ_SQL}) + interval '7 days') at time zone ${TZ_SQL} as week_end,
+          to_char(date_trunc('month', ${iso}::timestamptz at time zone ${TZ_SQL}), 'YYYY-MM') as month_key,
+          (date_trunc('month', ${iso}::timestamptz at time zone ${TZ_SQL}) + interval '1 month') at time zone ${TZ_SQL} as month_end
+      `) as unknown as Promise<Rows<{ week_start_day: string; week_end: Date | string; month_key: string; month_end: Date | string }>>,
+      this.db.execute(sql`
+        select
+          u.id as user_id,
+          u.full_name,
+          u.avatar_url,
+          u.avatar_frame,
+          c.id as class_id,
+          c.name as class_name
+        from users u
+        left join class_members cm on cm.user_id = u.id
+        left join classes c on c.id = cm.class_id
+        where u.role = 'STUDENT' and u.status = 'ACTIVE'
+      `) as unknown as Promise<
+        Rows<{ user_id: string; full_name: string; avatar_url: string | null; avatar_frame: string | null; class_id: string | null; class_name: string | null }>
+      >,
+      this.db.select().from(userPets),
+      this.db.select().from(userPetSkins),
+    ])
+
+    const b = boundsRows.rows[0]!
+    const normalized = normalizeHonorRewardConfig(settingsRows[0]?.rewardConfig)
+    const petConfig = normalized.pet ?? DEFAULT_PET_HONOR_REWARD_CONFIG
+    const enabled = settingsRows[0]?.enabled ?? DEFAULT_SITE_SETTINGS.honorBoardEnabled
+
+    const skinMap = new Map<string, Date | null>()
+    for (const sk of skinRows) {
+      skinMap.set(`${sk.userId}:${sk.skinId}`, sk.expiresAt ?? null)
+    }
+
+    const petsByUser = new Map<string, Array<{ row: typeof petRows[number]; rarity: ReturnType<typeof getPetSpeciesDef>['rarity']; skinId: ReturnType<typeof effectivePetSkin>; power: number }>>()
+    for (const p of petRows) {
+      const sp = getPetSpeciesDef(p.speciesId)
+      const skinKey = `${p.userId}:${p.equippedSkinId}`
+      const hasUnlocked = skinMap.has(skinKey)
+      const skinId = hasUnlocked ? effectivePetSkin(p.equippedSkinId, skinMap.get(skinKey), now) : 'none'
+      // Use real p.stage (not cosmetic displayStage) and effective non-expired skin for fair scoring.
+      const power = computePetPower({ level: p.level, stage: p.stage, rarity: sp.rarity, equippedSkinId: skinId })
+      const list = petsByUser.get(p.userId) ?? []
+      list.push({ row: p, rarity: sp.rarity, skinId, power })
+      petsByUser.set(p.userId, list)
+    }
+
+    const members: Array<{
+      userId: string
+      name: string
+      avatarUrl: string | null
+      avatarFrame: string
+      classId: string | null
+      className: string
+      strongestScore: number
+      collectorScore: number
+      speciesCount: number
+      topLevel: number
+      featuredPet: PetCompanionSummaryDto | null
+    }> = []
+
+    const byUser = new Map<string, (typeof members)[number]>()
+    for (const s of studentRows.rows) {
+      const owned = petsByUser.get(s.user_id) ?? []
+      owned.sort((a, b2) => b2.power - a.power || b2.row.level - a.row.level)
+      const best = owned[0] ?? null
+      const collectorScore = computeCollectionScore(
+        owned.map((x) => ({ level: x.row.level, stage: x.row.stage, rarity: x.rarity, equippedSkinId: x.skinId })),
+      )
+      const featuredPet: PetCompanionSummaryDto | null = best
+        ? {
+            speciesId: best.row.speciesId as PetSpeciesId,
+            nickname: best.row.nickname,
+            level: best.row.level,
+            stage: best.row.stage as PetStage,
+            displayStage: effectivePetDisplayStage(best.row.stage, best.row.displayStage),
+            rarity: best.rarity,
+            equippedSkinId: best.skinId,
+          }
+        : null
+
+      const entry = {
+        userId: s.user_id,
+        name: s.full_name,
+        avatarUrl: s.avatar_url,
+        avatarFrame: effectiveAvatarFrame(s.avatar_frame ?? 'none', null, now),
+        classId: s.class_id,
+        className: s.class_name ?? '',
+        strongestScore: best?.power ?? 0,
+        collectorScore,
+        speciesCount: new Set(owned.map((x) => x.row.speciesId)).size,
+        topLevel: best?.row.level ?? 0,
+        featuredPet,
+      }
+      members.push(entry)
+      byUser.set(entry.userId, entry)
+    }
+
+    return {
+      enabled,
+      petConfig,
+      bounds: {
+        weekStartDay: b.week_start_day,
+        weekEnd: new Date(b.week_end),
+        monthKey: b.month_key,
+        monthEnd: new Date(b.month_end),
+      },
+      members,
+      byUser,
+    }
+  }
+
+  private rankPetMembers(
+    members: Array<{
+      userId: string
+      name: string
+      avatarUrl: string | null
+      avatarFrame: string
+      classId: string | null
+      className: string
+      strongestScore: number
+      collectorScore: number
+      speciesCount: number
+      topLevel: number
+      featuredPet: PetCompanionSummaryDto | null
+    }>,
+    mode: PetLeaderboardMode,
+    classId: string | null,
+  ): PetHonorEntryDto[] {
+    const filtered = members.filter((m) => {
+      if (classId && m.classId !== classId) return false
+      if (!m.featuredPet || m.speciesCount <= 0) return false
+      return true
+    })
+    const scoreOf = (m: (typeof members)[number]) => (mode === 'strongest' ? m.strongestScore : m.collectorScore)
+    filtered.sort(
+      (a, b) =>
+        scoreOf(b) - scoreOf(a) ||
+        b.speciesCount - a.speciesCount ||
+        b.topLevel - a.topLevel ||
+        a.name.localeCompare(b.name, 'vi'),
+    )
+    return filtered.map((m, idx) => ({
+      place: idx + 1,
+      userId: m.userId,
+      name: m.name,
+      avatarUrl: m.avatarUrl,
+      avatarFrame: m.avatarFrame,
+      className: m.className,
+      score: scoreOf(m),
+      speciesCount: m.speciesCount,
+      featuredPet: m.featuredPet!,
+      you: false,
     }))
   }
 
@@ -994,7 +1399,7 @@ export class HonorRewardsService {
           })
         }
 
-        if (w.frameId !== 'none') {
+        if (w.frameId && w.frameId !== 'none') {
           await this.grantFrameTx(tx, w.userId, w.frameId, frameExpiresAt, params.settledAt)
         }
 

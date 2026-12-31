@@ -144,9 +144,16 @@ export function useBuyPetShop() {
 }
 
 export function useAdminGrantPetItem() {
+  const qc = useQueryClient()
   return useMutation({
     mutationFn: (body: AdminGrantPetItemInput) =>
       api<{ ok: boolean; userId: string; fullName: string }>('/admin/pets/grant', { method: 'POST', body }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: petKey })
+      void qc.invalidateQueries({ queryKey: ['me', 'honor'] })
+      void qc.invalidateQueries({ queryKey: ['reports', 'honor'] })
+      void qc.invalidateQueries({ queryKey: ['users'] })
+    },
   })
 }
 

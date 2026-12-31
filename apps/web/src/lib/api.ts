@@ -20,9 +20,14 @@ export function resolveApiBase(raw: string | undefined, hostname?: string): stri
 
 const BASE = resolveApiBase(import.meta.env.VITE_API_URL as string | undefined)
 
+/** Rewrites a same-origin `/api/v1/...` asset path to follow the configured API origin. */
+export function apiAssetUrl(url: string) {
+  return url.startsWith('/api/v1/') ? BASE + url.slice('/api/v1'.length) : url
+}
+
 /** Managed thumbnails follow the same API origin as profile requests. Preserve older image URLs. */
 export function accountImageSrc(url: string) {
-  return url.startsWith('/api/v1/avatars/') ? BASE + url.slice('/api/v1'.length) : url
+  return url.startsWith('/api/v1/avatars/') ? apiAssetUrl(url) : url
 }
 
 export class ApiError extends Error {

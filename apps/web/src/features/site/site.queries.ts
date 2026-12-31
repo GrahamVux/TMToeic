@@ -1,6 +1,18 @@
 import { resolveSwitchPalette, switchPaletteVars } from '@/components/ui/dark-mode-switch.palette'
 import { ApiError, api } from '@/lib/api'
-import { DEFAULT_SITE_THEME, resolveThemePreset, THEME_PRESET_IDS, type SiteSettingsDto, type ThemePresetId, type UpdateSiteSettingsInput } from '@toeic/shared'
+import {
+  DEFAULT_SITE_THEME,
+  THEME_PRESET_IDS,
+  isCustomThemePresetId,
+  resolveThemePreset,
+  type CreateCustomThemePresetInput,
+  type CustomThemePresetDto,
+  type CustomThemePresetId,
+  type SiteSettingsDto,
+  type ThemePresetId,
+  type UpdateCustomThemePresetInput,
+  type UpdateSiteSettingsInput,
+} from '@toeic/shared'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 export const siteKey = ['site-settings'] as const
@@ -21,6 +33,9 @@ export function getStoredSiteSettings(): SiteSettingsDto | null {
       studentAllowedThemes: Array.isArray(parsed.studentAllowedThemes)
         ? parsed.studentAllowedThemes
         : [...THEME_PRESET_IDS],
+      customThemePresets: Array.isArray(parsed.customThemePresets)
+        ? parsed.customThemePresets
+        : [],
     } as SiteSettingsDto
   } catch {
     return null
@@ -36,7 +51,7 @@ function setStoredSiteSettings(s: SiteSettingsDto) {
       GATE_BG_CACHE_KEY,
       JSON.stringify({
         backgroundMode: s.backgroundMode,
-        photoFile: concreteId === 'classic' ? null : concreteId.replace(/_/g, '-'),
+        photoFile: isCustomThemePresetId(s.themePreset) || concreteId === 'classic' ? null : concreteId.replace(/_/g, '-'),
         lightGradient: resolved.lightGradient,
         darkGradient: resolved.darkGradient,
         lightPaper: s.theme.paper,
@@ -107,6 +122,45 @@ export function useUpdateSiteSettings() {
   })
 }
 
+export function useCreateCustomThemePreset() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (input: CreateCustomThemePresetInput) =>
+      api<{ preset: CustomThemePresetDto; site: SiteSettingsDto }>('/site-settings/custom-presets', { method: 'POST', body: input }),
+    onSuccess: (data) => {
+      setStoredSiteSettings(data.site)
+      qc.setQueryData(siteKey, data.site)
+    },
+  })
+}
+
+export function useUpdateCustomThemePreset() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, input }: { id: CustomThemePresetId; input: UpdateCustomThemePresetInput }) =>
+      api<{ preset: CustomThemePresetDto; site: SiteSettingsDto }>(`/site-settings/custom-presets/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        body: input,
+      }),
+    onSuccess: (data) => {
+      setStoredSiteSettings(data.site)
+      qc.setQueryData(siteKey, data.site)
+    },
+  })
+}
+
+export function useDeleteCustomThemePreset() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: CustomThemePresetId) =>
+      api<{ site: SiteSettingsDto }>(`/site-settings/custom-presets/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    onSuccess: (data) => {
+      setStoredSiteSettings(data.site)
+      qc.setQueryData(siteKey, data.site)
+    },
+  })
+}
+
 export function useUpdateProfile() {
   return useMutation({
     mutationFn: (input: { fullName: string; email: string; phone: string }) =>
@@ -158,23 +212,62 @@ export function buttonColors(hex: string) {
   return { background: fill, ink: text, hover: mixHex(fill, '#0b1a3d', 0.18), soft: mixHex(fill, '#ffffff', 0.86) }
 }
 
+export function resolveAppliedThemeColors(s: SiteSettingsDto, colorMode: ColorMode, gate: boolean) {
+  const isCustomPreset = isCustomThemePresetId(s.themePreset)
+  // Sky is always light. A built-in seasonal scene paints only the login and opening screens; light/dark still applies.
+  const seasonal = s.backgroundMode === 'gradient' && gate && !isCustomPreset
+  const mode: ColorMode = s.backgroundMode === 'sky' ? 'light' : colorMode
+  const isDark = mode === 'dark'
+  const builtInPreset = s.backgroundMode === 'gradient' && !isCustomPreset ? resolveThemePreset(s.themePreset) : null
+  const usePresetPalette = seasonal || (builtInPreset !== null && builtInPreset.id !== 'classic')
+  const primaryHex = usePresetPalette && builtInPreset ? (isDark ? builtInPreset.darkAccent : builtInPreset.lightAccent) : s.theme.primary
+  const buttonHex = usePresetPalette && builtInPreset ? (isDark ? builtInPreset.darkAccent : builtInPreset.lightAccent) : (s.theme.button ?? DEFAULT_SITE_THEME.button!)
+  const rawPaperHex = usePresetPalette && builtInPreset ? (isDark ? builtInPreset.darkPaper : builtInPreset.lightPaper) : (isDark ? '#0b1218' : s.theme.paper)
+  const paperHex = !isDark && !usePresetPalette && luminance(rawPaperHex) < 0.55 ? mixHex(rawPaperHex, '#ffffff', 0.9) : rawPaperHex
+  const button = buttonColors(buttonHex)
+  let accentTextHex = isDark && luminance(primaryHex) < 0.25 ? mixHex(primaryHex, '#7dd3fc', 0.82) : primaryHex
+  if (!isDark && !usePresetPalette && luminance(primaryHex) > 0.45) {
+    accentTextHex = mixHex(primaryHex, '#0f172a', 0.45)
+  }
+  const banner = buttonColors(primaryHex)
+  const goldHex = isDark
+    ? mixHex(primaryHex, '#1b2833', 0.65)
+    : (usePresetPalette ? mixHex(primaryHex, '#ffffff', 0.78) : s.theme.primarySoft)
+
+  return {
+    seasonal,
+    mode,
+    isDark,
+    usePresetPalette,
+    primaryHex,
+    buttonHex,
+    paperHex,
+    goldHex,
+    accentTextHex,
+    button,
+    banner,
+  }
+}
+
 export function applySiteTheme(s: SiteSettingsDto, colorMode: ColorMode = getStoredColorMode(), gate = false) {
   const root = document.documentElement
-  // Sky is always light. A seasonal scene paints only the login and opening screens; light/dark still applies.
-  const seasonal = s.backgroundMode === 'gradient' && gate
-  const mode: ColorMode = s.backgroundMode === 'sky' ? 'light' : colorMode
+  const {
+    seasonal,
+    mode,
+    isDark,
+    primaryHex,
+    paperHex,
+    goldHex,
+    accentTextHex,
+    button,
+    banner,
+  } = resolveAppliedThemeColors(s, colorMode, gate)
+
   root.dataset.theme = mode
   root.classList.toggle('sky-mode', s.backgroundMode === 'sky')
   root.classList.toggle('gradient-mode', seasonal)
   root.classList.toggle('surface-solid', s.backgroundMode !== 'sky' && !seasonal)
 
-  const isDark = mode === 'dark'
-  const preset = seasonal ? resolveThemePreset(s.themePreset) : null
-  const primaryHex = preset ? (isDark ? preset.darkAccent : preset.lightAccent) : s.theme.primary
-  const buttonHex = preset ? (isDark ? preset.darkAccent : preset.lightAccent) : (s.theme.button ?? DEFAULT_SITE_THEME.button!)
-  const paperHex = preset ? (isDark ? preset.darkPaper : preset.lightPaper) : (isDark ? '#0b1218' : s.theme.paper)
-
-  const button = buttonColors(buttonHex)
   root.style.setProperty('--color-button', button.background)
   root.style.setProperty('--color-button-ink', button.ink)
   root.style.setProperty('--color-button-hover', button.hover)
@@ -182,14 +275,12 @@ export function applySiteTheme(s: SiteSettingsDto, colorMode: ColorMode = getSto
   root.style.setProperty('--color-amber', button.background)
   root.style.setProperty('--color-amber-deep', button.hover)
   root.style.setProperty('--color-amber-soft', isDark ? mixHex(button.background, '#0b1218', 0.78) : button.soft)
-  const accentTextHex = isDark && luminance(primaryHex) < 0.25 ? mixHex(primaryHex, '#7dd3fc', 0.82) : primaryHex
   root.style.setProperty('--color-gold-deep', accentTextHex)
   root.style.setProperty('--color-teal', accentTextHex)
-  const banner = buttonColors(primaryHex)
   root.style.setProperty('--color-banner', banner.background)
   root.style.setProperty('--color-banner-ink', banner.ink)
   root.style.setProperty('--color-navy', isDark ? '#93c5fd' : mixHex(primaryHex, '#0f172a', 0.35))
-  root.style.setProperty('--color-gold', isDark ? mixHex(primaryHex, '#1b2833', 0.65) : s.theme.primarySoft)
+  root.style.setProperty('--color-gold', goldHex)
   root.style.setProperty('--color-paper', paperHex)
   root.style.setProperty('--color-paper-2', isDark ? mixHex(primaryHex, '#141d26', 0.85) : mixHex(primaryHex, '#ffffff', 0.9))
   root.style.setProperty('--color-teal-soft', isDark ? mixHex(primaryHex, '#111b24', 0.82) : mixHex(primaryHex, '#ffffff', 0.88))

@@ -1,5 +1,10 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Put, Req } from '@nestjs/common'
-import { adjustUserPointsSchema, earlySettleHonorSchema, honorRewardConfigSchema } from '@toeic/shared'
+import {
+  adjustUserPointsSchema,
+  earlySettleHonorSchema,
+  earlySettlePetHonorSchema,
+  honorRewardConfigSchema,
+} from '@toeic/shared'
 import type { Request } from 'express'
 import { assertTeacherGrant } from '../auth/permissions'
 import { clientIp, CurrentUser, Roles, type AuthUser } from '../common/decorators'
@@ -86,5 +91,18 @@ export class ReportsController {
   @Post('reports/honor/settle')
   earlySettle(@CurrentUser() user: AuthUser, @Body() body: unknown, @Req() req: Request) {
     return this.honorRewards.earlySettle(user.id, parse(earlySettleHonorSchema, body), new Date(), clientIp(req))
+  }
+
+  @Roles('TEACHER', 'ADMIN')
+  @Get('reports/honor/pets')
+  petHonor(@CurrentUser() user: AuthUser) {
+    assertTeacherGrant(user, 'viewProgress')
+    return this.honorRewards.staffPetHonor({ id: user.id, role: user.role })
+  }
+
+  @Roles('ADMIN')
+  @Post('reports/honor/pets/settle')
+  settlePetHonor(@CurrentUser() user: AuthUser, @Body() body: unknown, @Req() req: Request) {
+    return this.honorRewards.settlePetHonor(user.id, parse(earlySettlePetHonorSchema, body), clientIp(req))
   }
 }

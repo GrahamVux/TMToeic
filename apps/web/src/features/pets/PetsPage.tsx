@@ -28,10 +28,11 @@ import {
 } from '@toeic/shared'
 import { useWardrobe } from '@/features/honor/WardrobeContext'
 import { parsePetTab, type PetTabId } from '@/features/honor/frame-wardrobe.utils'
-import { CheckCircle2, Coins, Crown, Egg, Gift, Lock, ShoppingBag, Sparkles, Star, Utensils } from 'lucide-react'
+import { CheckCircle2, Coins, Crown, Egg, Gift, Lock, ShoppingBag, Sparkles, Star, Trophy, Utensils } from 'lucide-react'
 import { useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { AdminPetQuestsPanel } from './AdminPetQuestsPanel'
+import { PetItemIcon } from './PetItemIcon'
 import { PetModelViewer } from './PetModelViewer'
 import {
   useBuyPetShop,
@@ -147,8 +148,15 @@ export function PetsPage() {
             <Coins className="size-4" />
             <span className="tabular-nums">{data.rewardPoints.toLocaleString('vi-VN')} điểm</span>
           </button>
+          <Link
+            to={user?.role === 'STUDENT' ? '/honor?board=pets' : '/admin/honor?tab=boards&board=pets'}
+            className="inline-flex items-center gap-1.5 rounded-full border border-button/40 bg-button-soft px-3.5 py-1.5 text-sm font-semibold text-ink transition hover:border-button"
+          >
+            <Trophy className="size-4 text-gold-deep" />
+            <span>Xem BXH Pet</span>
+          </Link>
           <div className="inline-flex items-center gap-1.5 rounded-full border border-gold-deep/30 bg-button-soft px-3.5 py-1.5 text-sm font-semibold text-ink">
-            <Sparkles className="size-4 text-gold-deep" />
+            <PetItemIcon itemId="evo-stone" size="xs" className="size-5" />
             <span className="tabular-nums">{data.inventory[PET_EVO_STONE_ID] ?? 0} Đá Tiến Hóa</span>
           </div>
         </div>
@@ -354,8 +362,13 @@ export function PetsPage() {
                               </span>
                               <span className="text-xs font-bold tabular-nums text-ink">×{qty}</span>
                             </div>
-                            <p className="mt-1.5 truncate text-sm font-semibold text-ink">{food.name}</p>
-                            <p className="text-xs text-ink-soft">+{food.xp} EXP</p>
+                            <div className="mt-2 flex items-center gap-2.5">
+                              <PetItemIcon itemId={food.id} size="md" />
+                              <div className="min-w-0">
+                                <p className="truncate text-sm font-semibold text-ink">{food.name}</p>
+                                <p className="text-xs text-ink-soft">+{food.xp} EXP</p>
+                              </div>
+                            </div>
                           </button>
                         )
                       })}
@@ -627,7 +640,10 @@ export function PetsPage() {
                         </span>
                         <span className="text-sm font-bold tabular-nums">×{qty}</span>
                       </div>
-                      <p className="mt-2 font-bold text-ink">{egg.name}</p>
+                      <div className="mt-2 flex items-center gap-2.5">
+                        <PetItemIcon itemId={egg.id} size="md" />
+                        <p className="font-bold text-ink">{egg.name}</p>
+                      </div>
                       <p className="mt-1 text-xs text-ink-soft">Cần {egg.hatchRequiredPoints} điểm học để nở.</p>
                     </div>
                     <Button
@@ -697,7 +713,8 @@ export function PetsPage() {
                           </span>
                         ) : null}
                         {q.rewards.map((r) => (
-                          <span key={r.itemId} className="rounded-full border border-gold/35 bg-paper-2 px-2.5 py-0.5 text-ink">
+                          <span key={r.itemId} className="inline-flex items-center gap-1 rounded-full border border-gold/35 bg-paper-2 px-2.5 py-0.5 text-ink">
+                            <PetItemIcon itemId={r.itemId} size="xs" className="size-4" />
                             +{r.quantity} {getPetItemLabel(r.itemId)}
                           </span>
                         ))}
@@ -758,7 +775,10 @@ export function PetsPage() {
                     </span>
                     <span className="text-xs font-semibold text-ink-soft">Đang có: {ownedQty}</span>
                   </div>
-                  <h3 className="serif mt-2 text-xl font-bold">{getPetItemLabel(item.itemId)}</h3>
+                  <div className="mt-2 flex items-center gap-3">
+                    <PetItemIcon itemId={item.itemId} size="lg" />
+                    <h3 className="serif text-xl font-bold">{getPetItemLabel(item.itemId)}</h3>
+                  </div>
                   <p className="mt-1 text-xs text-ink-soft">
                     {item.category === 'EGG'
                       ? PET_EGGS.find((e) => e.id === item.itemId)?.description

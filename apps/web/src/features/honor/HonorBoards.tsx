@@ -15,7 +15,7 @@ import {
   type StaffHonorDto,
 } from '@toeic/shared'
 import { ArrowRight, Clock, Coins, Crown, Flame, Sparkles, Trophy, Users } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { RankBadge } from './RankBadge'
 
@@ -462,6 +462,8 @@ export function StaffHonorBoards({
   honor,
   period,
   onPeriodChange,
+  scopeKey: controlledScope,
+  onScopeChange,
   canSettle = false,
   settlingKey = null,
   onEarlySettle,
@@ -469,141 +471,120 @@ export function StaffHonorBoards({
   honor: StaffHonorDto
   period: HonorPeriod
   onPeriodChange: (p: HonorPeriod) => void
+  scopeKey?: string
+  onScopeChange?: (scope: string) => void
   canSettle?: boolean
   settlingKey?: string | null
   onEarlySettle?: (scope: HonorScope, classId?: string) => void
 }) {
+  const [internalScope, setInternalScope] = useState<string>('center')
+  const rawScope = controlledScope ?? internalScope
+  const setScope = onScopeChange ?? setInternalScope
+
   if (!honor.enabled) {
     return <p className="rounded-2xl bg-paper p-4 text-sm text-ink-soft">Bảng vinh danh đang tắt.</p>
   }
-  const center = honor.center[period]
+
+  const selectedClass = rawScope === 'center' ? null : (honor.classes.find((c) => c.classId === rawScope) ?? null)
+  const effectiveScope = selectedClass ? selectedClass.classId : 'center'
+  const activeBoard = selectedClass ? selectedClass.boards[period] : honor.center[period]
+  const settleKey = selectedClass ? `class:${selectedClass.classId}` : 'center'
+  const scopeTitle = selectedClass ? `Lớp ${selectedClass.className}` : 'Toàn Trung Tâm'
 
   return (
     <section className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <p className="text-[13px] font-semibold tracking-[0.06em] text-gold-deep uppercase">
-            +{XP_PER_CORRECT} EXP mỗi câu đúng lần đầu • Tự động chốt Tuần (Thứ Hai), Tháng (01) & Năm (01/01)
-          </p>
-          <h2 className="serif mt-1 text-2xl">Bảng xếp hạng học viên</h2>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-ink/12 bg-cream p-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            aria-label="Phạm vi BXH Học tập"
+            value={effectiveScope}
+            onChange={(e) => setScope(e.target.value)}
+            className="h-10 rounded-xl border border-ink/15 bg-paper px-3 text-xs font-semibold text-ink outline-none transition focus:border-button focus:ring-2 focus:ring-button/30"
+          >
+            <option value="center">Toàn Trung Tâm</option>
+            {honor.classes.map((room) => (
+              <option key={room.classId} value={room.classId}>
+                Lớp: {room.className}
+              </option>
+            ))}
+          </select>
+
+          <div className="inline-flex flex-wrap items-center rounded-full bg-paper-2 p-1" role="group" aria-label="Kỳ xếp hạng học tập">
+            {(['week', 'month', 'year'] as const).map((p) => (
+              <button
+                key={p}
+                type="button"
+                aria-pressed={period === p}
+                onClick={() => onPeriodChange(p)}
+                className={cn(
+                  'h-8 rounded-full px-3 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50',
+                  period === p ? 'bg-cream text-ink shadow-xs' : 'text-ink-soft hover:text-ink',
+                )}
+              >
+                {p === 'week' ? 'Tuần này' : p === 'month' ? 'Tháng này' : 'Năm nay'}
+              </button>
+            ))}
+          </div>
         </div>
-        <div className="flex max-w-full flex-wrap rounded-xl border border-gold/40 bg-paper p-1">
-          {(['week', 'month', 'year'] as const).map((p) => (
-            <button
-              key={p}
+
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="inline-flex items-center gap-1.5 text-xs text-ink-soft tabular-nums">
+            <Clock className="size-3.5 text-gold-deep" />
+            <span>{formatCountdown(activeBoard.endsAt)}</span>
+            {!selectedClass ? <span>· Sàn Top 3: ≥{honor.center[period].minPodiumXp} EXP</span> : null}
+          </span>
+
+          {canSettle ? (
+            <Button
               type="button"
-              aria-pressed={period === p}
-              onClick={() => onPeriodChange(p)}
-              className={cn(
-                'min-h-10 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50',
-                period === p ? 'bg-button text-button-ink' : 'text-ink-soft hover:text-ink',
-              )}
+              variant="gold"
+              className="h-10 px-4 py-0 text-xs"
+              disabled={activeBoard.entries.length === 0}
+              loading={settlingKey === settleKey}
+              onClick={() => onEarlySettle?.(selectedClass ? 'class' : 'center', selectedClass?.classId)}
             >
-              {p === 'week' ? 'Tuần này' : p === 'month' ? 'Tháng này' : 'Năm nay'}
-            </button>
-          ))}
+              {settlingKey === settleKey ? 'Đang chốt…' : 'Chốt thưởng sớm'}
+            </Button>
+          ) : null}
         </div>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        {honor.classes.length === 0 ? (
-          <StaffBoardCard title="Vinh danh trong lớp" hint="Lớp bạn được giao">
-            <p className="rounded-2xl bg-paper p-4 text-sm text-ink-soft">Bạn chưa được giao lớp nào. Bảng tổng vẫn hiện bên cạnh.</p>
-          </StaffBoardCard>
-        ) : (
-          honor.classes.map((room) => {
-            const b = room.boards[period]
-            const key = `class:${room.classId}`
-            return (
-              <StaffBoardCard
-                key={room.classId}
-                title={room.className}
-                hint={`${b.participants} học viên có EXP • ${formatCountdown(b.endsAt)}`}
-                action={
-                  canSettle ? (
-                    <Button
-                      type="button"
-                      variant="navy"
-                      className="shrink-0 px-3 py-1 text-xs"
-                      loading={settlingKey === key}
-                      onClick={() => onEarlySettle?.('class', room.classId)}
-                    >
-                      {settlingKey === key ? 'Đang chốt…' : 'Chốt thưởng sớm'}
-                    </Button>
-                  ) : null
-                }
-              >
-                {b.entries.length === 0 ? (
-                  <p className="rounded-2xl bg-paper p-4 text-sm text-ink-soft">Chưa có học viên nào có EXP kỳ này.</p>
-                ) : (
-                  <ul className="space-y-2.5">
-                    {b.entries.slice(0, 10).map((row) => (
-                      <StaffEntryRow key={`${row.place}-${row.name}`} row={row} />
-                    ))}
-                  </ul>
-                )}
-              </StaffBoardCard>
-            )
-          })
-        )}
+      {honor.classes.length === 0 ? (
+        <p className="text-xs text-ink-soft">Bạn chưa được giao lớp nào — đang hiển thị bảng Toàn Trung Tâm.</p>
+      ) : null}
 
-        <StaffBoardCard
-          title="Bảng xếp hạng Toàn Trung Tâm"
-          hint={`Top 3 cần tối thiểu ${center.minPodiumXp} EXP • ${formatCountdown(center.endsAt)}`}
-          action={
-            canSettle ? (
-              <Button
-                type="button"
-                variant="navy"
-                className="shrink-0 px-3 py-1 text-xs"
-                loading={settlingKey === 'center'}
-                onClick={() => onEarlySettle?.('center')}
-              >
-                {settlingKey === 'center' ? 'Đang chốt…' : 'Chốt thưởng sớm'}
-              </Button>
-            ) : null
-          }
-        >
-          {center.entries.length === 0 ? (
-            <p className="rounded-2xl bg-paper p-4 text-sm text-ink-soft">Kỳ này chưa có học viên nào hoàn thành bài.</p>
-          ) : (
-            <ul className="space-y-2.5">
-              {center.entries.slice(0, 10).map((row) => (
-                <StaffEntryRow key={`${row.className}-${row.place}-${row.name}`} row={row} showClass />
-              ))}
-            </ul>
-          )}
-        </StaffBoardCard>
+      <div className="overflow-hidden rounded-2xl border border-ink/12 bg-cream">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ink/10 bg-paper/60 px-4 py-3">
+          <h3 className="text-sm font-bold text-ink">{scopeTitle}</h3>
+          <span className="text-xs text-ink-soft tabular-nums">{activeBoard.participants} học viên có EXP</span>
+        </div>
+
+        {activeBoard.entries.length === 0 ? (
+          <p className="p-8 text-center text-sm text-ink-soft">
+            {selectedClass ? 'Chưa có học viên nào có EXP kỳ này.' : 'Kỳ này chưa có học viên nào hoàn thành bài.'}
+          </p>
+        ) : (
+          <ul className="divide-y divide-ink/10">
+            {activeBoard.entries.slice(0, 10).map((row) => (
+              <StaffEntryRow key={`${row.className ?? ''}-${row.place}-${row.name}`} row={row} showClass={!selectedClass} />
+            ))}
+          </ul>
+        )}
       </div>
     </section>
   )
 }
 
-function StaffBoardCard({ title, hint, action, children }: { title: string; hint: string; action?: ReactNode; children: ReactNode }) {
-  return (
-    <Card className="p-5">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h3 className="serif text-xl">{title}</h3>
-          <p className="mt-1 text-xs text-ink-soft">{hint}</p>
-        </div>
-        {action}
-      </div>
-      <div className="mt-4">{children}</div>
-    </Card>
-  )
-}
-
 function StaffEntryRow({ row, showClass = false }: { row: HonorEntryDto; showClass?: boolean }) {
   return (
-    <li className={cn('flex items-center justify-between gap-3 rounded-2xl px-3 py-2.5', row.yours ? 'bg-button-soft' : 'bg-paper')}>
+    <li className={cn('flex items-center justify-between gap-3 px-4 py-3 transition', row.yours ? 'bg-button-soft/45' : 'hover:bg-paper/60')}>
       <div className="flex min-w-0 items-center gap-3">
-        <span className={cn('w-8 text-center text-sm font-bold', row.place <= 3 ? 'text-warn' : 'text-ink-soft')}>#{row.place}</span>
+        <span className={cn('w-8 text-center text-sm font-bold tabular-nums', row.place <= 3 ? 'text-warn' : 'text-ink-soft')}>#{row.place}</span>
         <AccountAvatar name={row.name} url={row.avatarUrl} frameId={row.avatarFrame} className="size-10 text-xs" />
         <div className="min-w-0">
-          <p className="truncate font-semibold">{row.name}</p>
-          <p className="truncate text-xs text-ink-soft">
-            {showClass && row.className ? `${row.className} • ` : ''}
+          <p className="truncate font-semibold text-ink">{row.name}</p>
+          <p className="truncate text-xs text-ink-soft tabular-nums">
+            {showClass && row.className ? `${row.className} · ` : ''}
             {row.periodXp} EXP ({row.questionXp} câu + {row.streakBonusXp} Streak)
           </p>
         </div>

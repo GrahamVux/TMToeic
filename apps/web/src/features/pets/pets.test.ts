@@ -2,10 +2,13 @@ import {
   PET_RARITIES,
   PET_SPECIES,
   applyPetXp,
+  computeCollectionScore,
+  computePetPower,
   effectivePetDisplayStage,
   effectivePetSkin,
   normalizeHonorRewardConfig,
   normalizePetAssetBase,
+  petItemIconUrl,
   petManifestUrl,
   petModelFilename,
   petModelUrl,
@@ -49,6 +52,18 @@ describe('Pet domain rules', () => {
     expect(petThumbUrl('ember-fox', 2, cdn)).toBe('https://assets.example.com/pets/v1/thumbs/ember-fox-stage-2.webp')
     expect(petModelUrl('ember-fox', 2, cdn)).toBe('https://assets.example.com/pets/v1/models/ember-fox-stage-2.glb')
     expect(petManifestUrl(cdn)).toBe('https://assets.example.com/pets/v1/models/manifest.json')
+    expect(petItemIconUrl('food-rare')).toBe('/pets/items/food-rare.webp')
+    expect(petItemIconUrl('egg-legendary', cdn)).toBe('https://assets.example.com/pets/v1/items/egg-legendary.webp')
+  })
+
+  it('computes pet power and collection score accurately', () => {
+    const p1 = { level: 10, stage: 2, rarity: 'RARE' as const, equippedSkinId: 'none' }
+    // 10*10 + 2*80 + 120 + 0 = 380
+    expect(computePetPower(p1)).toBe(380)
+    const p2 = { level: 25, stage: 3, rarity: 'LEGENDARY' as const, equippedSkinId: 'skin-center-top1' }
+    // 25*10 + 3*80 + 450 + 50 = 990
+    expect(computePetPower(p2)).toBe(990)
+    expect(computeCollectionScore([p1, p2])).toBe(1370)
   })
 
   it('levels up pets cleanly and caps at level 50', () => {

@@ -2,6 +2,7 @@ import { Button, buttonClasses } from '@/components/ui/Button'
 import { Badge, Card, ProgressBar } from '@/components/ui/Primitives'
 import { PageLoading } from '@/components/ui/LoadingScreen'
 import { useAssignment, useCompleteVocabGameAssignment } from '@/features/assignments/assignments.queries'
+import { PetItemIcon } from '@/features/pets/PetItemIcon'
 import { QueryErrorRedirect } from '@/features/errors/ErrorPages'
 import { cn } from '@/lib/cn'
 import {
@@ -285,7 +286,8 @@ export function VocabGamesPage() {
                     </span>
                   ) : null}
                   {reward.foodId && reward.foodQty > 0 ? (
-                    <span className="rounded-full border border-gold/35 bg-cream px-2.5 py-0.5 text-ink">
+                    <span className="inline-flex items-center gap-1 rounded-full border border-gold/35 bg-cream px-2.5 py-0.5 text-ink">
+                      <PetItemIcon itemId={reward.foodId} size="xs" className="size-4" />
                       +{reward.foodQty} {getPetItemLabel(reward.foodId)}
                     </span>
                   ) : null}
@@ -457,8 +459,8 @@ export function VocabGamesPage() {
                   ) : null}
                   {lastResult.assignment.rewardFoodId && lastResult.assignment.rewardFoodQty > 0 ? (
                     <span className="inline-flex items-center gap-1.5 rounded-full border border-gold/40 bg-paper-2 px-3.5 py-1.5 text-sm font-bold text-ink">
-                      <Gift className="size-4 text-gold-deep" /> +{lastResult.assignment.rewardFoodQty}{' '}
-                      {getPetItemLabel(lastResult.assignment.rewardFoodId)}
+                      <PetItemIcon itemId={lastResult.assignment.rewardFoodId} size="xs" />
+                      +{lastResult.assignment.rewardFoodQty} {getPetItemLabel(lastResult.assignment.rewardFoodId)}
                     </span>
                   ) : null}
                 </div>

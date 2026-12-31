@@ -1,14 +1,21 @@
-import { DEFAULT_HONOR_REWARD_CONFIG } from '@toeic/shared'
+import { DEFAULT_HONOR_REWARD_CONFIG, DEFAULT_PET_HONOR_REWARD_CONFIG } from '@toeic/shared'
 import { describe, expect, it } from 'vitest'
 import {
   MAX_HONOR_REWARD_POINTS,
+  MAX_PET_REWARD_ITEM_QTY,
+  clampPetItemQty,
   clampRewardPoints,
   cloneHonorConfig,
   formatPeriodPointsSummary,
+  formatPetPeriodPointsSummary,
   hasNonDecreasingPointIssue,
+  hasPetNonDecreasingPointIssue,
   isHonorConfigEqual,
   isHonorPeriodConfigEqual,
   isHonorScopeConfigEqual,
+  isPetConfigEqual,
+  isPetPeriodConfigEqual,
+  isPetScopeConfigEqual,
 } from './honor-reward-config.utils'
 
 describe('honor-reward-config.utils', () => {
@@ -71,5 +78,45 @@ describe('honor-reward-config.utils', () => {
     expect(formatPeriodPointsSummary(DEFAULT_HONOR_REWARD_CONFIG.class.week)).toBe('100 / 60 / 40đ')
     expect(formatPeriodPointsSummary(DEFAULT_HONOR_REWARD_CONFIG.class.year)).toBe('1.000 / 600 / 400đ')
     expect(formatPeriodPointsSummary(DEFAULT_HONOR_REWARD_CONFIG.center.year)).toBe('2.500 / 1.500 / 1.000đ')
+  })
+
+  it('clamps and truncates pet reward item quantity to [0, 50]', () => {
+    expect(clampPetItemQty('12')).toBe(12)
+    expect(clampPetItemQty(3.9)).toBe(3)
+    expect(clampPetItemQty(-4)).toBe(0)
+    expect(clampPetItemQty(999)).toBe(MAX_PET_REWARD_ITEM_QTY)
+    expect(clampPetItemQty('abc')).toBe(0)
+    expect(clampPetItemQty(Number.NaN)).toBe(0)
+  })
+
+  it('compares pet reward period, scope, and full configs while normalizing null itemId qty', () => {
+    const a = DEFAULT_PET_HONOR_REWARD_CONFIG.class.week.map((t) => ({ ...t }))
+    const b = DEFAULT_PET_HONOR_REWARD_CONFIG.class.week.map((t) => ({ ...t }))
+    a[2] = { ...a[2]!, itemId: null, itemQty: 5 }
+    b[2] = { ...b[2]!, itemId: null, itemQty: 0 }
+    expect(isPetPeriodConfigEqual(a, b)).toBe(true)
+
+    const cloned = cloneHonorConfig(DEFAULT_HONOR_REWARD_CONFIG)
+    expect(isPetConfigEqual(cloned.pet, DEFAULT_PET_HONOR_REWARD_CONFIG)).toBe(true)
+    expect(isPetConfigEqual(undefined, DEFAULT_PET_HONOR_REWARD_CONFIG)).toBe(true)
+
+    cloned.pet!.center.month[0]!.points += 50
+    expect(isPetScopeConfigEqual(cloned.pet!.class, DEFAULT_PET_HONOR_REWARD_CONFIG.class)).toBe(true)
+    expect(isPetScopeConfigEqual(cloned.pet!.center, DEFAULT_PET_HONOR_REWARD_CONFIG.center)).toBe(false)
+    expect(isPetConfigEqual(cloned.pet, DEFAULT_PET_HONOR_REWARD_CONFIG)).toBe(false)
+  })
+
+  it('detects pet non-decreasing point issues and formats pet summary', () => {
+    const base = DEFAULT_PET_HONOR_REWARD_CONFIG.center.month.map((t) => ({ ...t }))
+    expect(hasPetNonDecreasingPointIssue(base)).toBe(false)
+
+    const inverted = base.map((t) => (t.place === 3 ? { ...t, points: t.points + 10000 } : t))
+    expect(hasPetNonDecreasingPointIssue(inverted)).toBe(true)
+
+    expect(formatPetPeriodPointsSummary([
+      { place: 1, points: 1000, itemId: 'egg-epic', itemQty: 1 },
+      { place: 2, points: 600, itemId: 'egg-rare', itemQty: 1 },
+      { place: 3, points: 300, itemId: null, itemQty: 0 },
+    ])).toBe('1.000 / 600 / 300đ')
   })
 })

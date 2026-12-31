@@ -777,6 +777,22 @@ export const grammarLessonFiles = pgTable('grammar_lesson_files', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }).enableRLS()
 
+/** Admin-uploaded reusable background + palette presets shared across all users. */
+export const siteThemePresets = pgTable('site_theme_presets', {
+  id: text('id').primaryKey(),
+  label: text('label').notNull(),
+  imageData: bytea('image_data').notNull(),
+  imageMime: text('image_mime').notNull().default('image/webp'),
+  imageVersion: text('image_version').notNull(),
+  themePrimary: text('theme_primary').notNull(),
+  themePrimarySoft: text('theme_primary_soft').notNull(),
+  themePaper: text('theme_paper').notNull(),
+  themeButton: text('theme_button').notNull(),
+  scrimPct: integer('scrim_pct').notNull().default(72),
+  preferredMode: text('preferred_mode').notNull().default('light'),
+  ...timestamps,
+}).enableRLS()
+
 export const grammarProgress = pgTable(
   'grammar_progress',
   {
@@ -978,4 +994,5 @@ export type UserRow = typeof users.$inferSelect
 export type NewUserRow = typeof users.$inferInsert
 export type SessionRow = typeof sessions.$inferSelect
 export type SiteSettingsRow = typeof siteSettings.$inferSelect
+export type SiteThemePresetRow = typeof siteThemePresets.$inferSelect
 export type BugReportRow = typeof bugReports.$inferSelect

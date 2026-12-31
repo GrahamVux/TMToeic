@@ -3,17 +3,30 @@ import { Button } from '@/components/ui/Button'
 import { CornerNotice, flashNotice, type CornerNoticeState } from '@/components/ui/CornerNotice'
 import { DarkModeSwitch } from '@/components/ui/DarkModeSwitch'
 import { FilePick } from '@/components/ui/FilePick'
-import { Badge, Card, Input } from '@/components/ui/Primitives'
+import { Card, Input } from '@/components/ui/Primitives'
 import { PageLoading } from '@/components/ui/LoadingScreen'
 import { QueryErrorRedirect } from '@/features/errors/ErrorPages'
 import { SkyBackdrop } from '@/features/site/SkyBackdrop'
 import { ThemeBackdrop } from '@/features/site/ThemeBackdrop'
+import { AnnotatedColorField, ThemeLivePreview } from '@/features/site/ThemeLivePreview'
 import { skyClockLabel } from '@/features/site/sky'
-import { buttonColors, useSiteSettings, useUpdateSiteSettings } from '@/features/site/site.queries'
+import { resolveAppliedThemeColors, useSiteSettings, useUpdateSiteSettings } from '@/features/site/site.queries'
 import { useColorMode, useRawSite, useThemePreview } from '@/features/site/SiteSettingsProvider'
+import { apiAssetUrl } from '@/lib/api'
 import { cn } from '@/lib/cn'
-import { DEFAULT_SITE_THEME, resolveThemePreset, THEME_PRESETS, type SiteThemeDto, type ThemePresetId, type UpdateSiteSettingsInput } from '@toeic/shared'
+import {
+  DEFAULT_SITE_THEME,
+  THEME_PRESETS,
+  findCustomThemePreset,
+  getThemePresetLabel,
+  isCustomThemePresetId,
+  resolveThemePreset,
+  type SiteThemeDto,
+  type ThemePresetId,
+  type UpdateSiteSettingsInput,
+} from '@toeic/shared'
 import { useEffect, useRef, useState } from 'react'
+import { AdminCustomPresetSection } from './AdminCustomPresetSection'
 
 const field = 'mt-1 h-10 w-full rounded-xl border border-gold/40 bg-cream px-3 text-sm outline-none focus:border-button focus:ring-2 focus:ring-button/30'
 const area = 'mt-1 min-h-24 w-full rounded-xl border border-gold/40 bg-cream px-3 py-2 text-sm outline-none focus:border-button focus:ring-2 focus:ring-button/30'
@@ -56,6 +69,7 @@ export function SiteSettingsPage() {
   const [notice, setNotice] = useState<CornerNoticeState | null>(null)
   const [saving, setSaving] = useState<Section | null>(null)
   const [err, setErr] = useState<{ section: Section; text: string } | null>(null)
+  const [fullPreviewOn, setFullPreviewOn] = useState(true)
   const loaded = useRef(false)
 
   useEffect(() => () => setThemePreview(null), [setThemePreview])
@@ -138,13 +152,6 @@ export function SiteSettingsPage() {
   const themePreset = (form.themePreset ?? site.themePreset ?? 'classic') as ThemePresetId
   const studentAllowedThemes = (form.studentAllowedThemes ?? site.studentAllowedThemes) as ThemePresetId[]
   const resolvedPreset = resolveThemePreset(themePreset)
-  const buttonLook = buttonColors(
-    backgroundMode === 'gradient'
-      ? colorMode === 'dark'
-        ? resolvedPreset.darkAccent
-        : resolvedPreset.lightAccent
-      : (theme.button ?? DEFAULT_SITE_THEME.button!),
-  )
 
   function toggleAllowedTheme(id: ThemePresetId) {
     setForm((f) => {
@@ -159,8 +166,32 @@ export function SiteSettingsPage() {
 
   function paintTheme(next: SiteThemeDto, nextBg = backgroundMode, nextPreset = themePreset) {
     if (next !== theme) set('theme', next)
-    setThemePreview({ theme: next, backgroundMode: nextBg, themePreset: nextPreset })
+    if (fullPreviewOn) {
+      const custom = nextBg === 'gradient' ? findCustomThemePreset(site, nextPreset) : null
+      setThemePreview({
+        theme: next,
+        backgroundMode: nextBg,
+        themePreset: nextPreset,
+        customBgUrl: custom ? apiAssetUrl(custom.imageUrl) : null,
+        customScrim: custom?.scrimOpacity,
+      })
+    }
   }
+
+  const activeCustomPreset = backgroundMode === 'gradient' ? findCustomThemePreset(site, themePreset) : null
+  const isBuiltInSeasonalPreset = backgroundMode === 'gradient' && !isCustomThemePresetId(themePreset) && resolvedPreset.id !== 'classic'
+  const effectiveMiniTheme: SiteThemeDto = isBuiltInSeasonalPreset
+    ? (() => {
+        const applied = resolveAppliedThemeColors({ ...site, theme, backgroundMode, themePreset }, colorMode, false)
+        return {
+          primary: applied.primaryHex,
+          primarySoft: applied.goldHex,
+          paper: applied.paperHex,
+          button: applied.buttonHex,
+        }
+      })()
+    : theme
+  const totalPresetCount = THEME_PRESETS.length + site.customThemePresets.length
 
   return (
     <div className="space-y-6">
@@ -168,7 +199,6 @@ export function SiteSettingsPage() {
       <header>
         <p className="text-xs font-semibold tracking-[0.06em] text-gold-deep uppercase">Cài đặt cổng học</p>
         <h1 className="serif mt-2 text-3xl font-bold sm:text-4xl">Logo, khẩu hiệu, footer & màu theme</h1>
-        <p className="mt-2 text-sm text-ink-soft">Thay đổi được lưu vào hệ thống và hiện ngay trên trang học viên, không cần sửa database.</p>
       </header>
 
       <Card className="p-6">
@@ -354,7 +384,7 @@ export function SiteSettingsPage() {
 
         <p className="mt-3 text-sm text-ink-soft">
           {backgroundMode === 'gradient'
-            ? `Đang chọn: ${THEME_PRESETS.find((p) => p.id === themePreset)?.label ?? 'Xanh Học Thuật Chuẩn'}${themePreset === 'auto' ? ` (Hôm nay đang áp dụng: ${resolvedPreset.label})` : ''}. Gạt nút Sáng/Tối để đổi màu trang; cảnh minh họa chỉ ở màn đăng nhập.`
+            ? `Đang chọn: ${getThemePresetLabel(site, themePreset)}${themePreset === 'auto' ? ` (Hôm nay đang áp dụng: ${resolvedPreset.label})` : ''}. Gạt nút Sáng/Tối để đổi màu trang.`
             : backgroundMode === 'sky'
               ? `Mặt trời đi sát mép trái, mặt trăng đi sát mép phải, đối nhau theo giờ Việt Nam, hiện ${skyClockLabel()}.`
               : 'Toàn trang dùng một màu nền cố định (tự chuyển nền tối khi người dùng gạt sang Dark Mode).'}
@@ -363,13 +393,28 @@ export function SiteSettingsPage() {
         <div className="relative mt-3 h-56 overflow-hidden rounded-2xl border border-gold/30 shadow-inner">
           {backgroundMode === 'sky' ? (
             <SkyBackdrop embedded />
+          ) : backgroundMode === 'gradient' && activeCustomPreset ? (
+            <div className="absolute inset-0 flex items-center justify-center p-6">
+              <img src={apiAssetUrl(activeCustomPreset.imageUrl)} alt="" className="absolute inset-0 h-full w-full object-cover" />
+              <div
+                className="absolute inset-0"
+                style={{
+                  backgroundColor:
+                    colorMode === 'dark'
+                      ? `rgba(9, 14, 26, ${activeCustomPreset.scrimOpacity})`
+                      : `rgba(248, 250, 252, ${activeCustomPreset.scrimOpacity})`,
+                }}
+              />
+              <div className="relative z-10 rounded-2xl border border-gold/35 bg-cream px-6 py-4 text-center shadow-sm backdrop-blur-md">
+                <p className="serif text-lg text-ink">{activeCustomPreset.label}</p>
+              </div>
+            </div>
           ) : backgroundMode === 'gradient' ? (
             <div className="absolute inset-0 flex items-center justify-center p-6">
               <ThemeBackdrop embedded presetOverride={themePreset} />
               <div className="relative z-10 rounded-2xl border border-gold/35 bg-cream px-6 py-4 text-center shadow-sm backdrop-blur-md">
                 <p className="text-2xl">{resolvedPreset.emoji}</p>
                 <p className="serif mt-1 text-lg text-ink">{resolvedPreset.label}</p>
-                <p className="text-xs text-ink-soft">{resolvedPreset.subtitle}</p>
               </div>
             </div>
           ) : (
@@ -398,7 +443,8 @@ export function SiteSettingsPage() {
                         aria-pressed={selected}
                         onClick={() => {
                           set('themePreset', preset.id)
-                          paintTheme(theme, 'gradient', preset.id)
+                          const nextTheme = isCustomThemePresetId(themePreset) ? { ...DEFAULT_SITE_THEME } : theme
+                          paintTheme(nextTheme, 'gradient', preset.id)
                         }}
                         className={cn(
                           'flex min-h-10 items-center gap-3 rounded-2xl border p-2.5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50',
@@ -411,7 +457,6 @@ export function SiteSettingsPage() {
                         </span>
                         <span className="min-w-0">
                           <span className="block truncate text-sm font-semibold text-ink">{preset.label}</span>
-                          <span className="block truncate text-xs text-ink-soft">{preset.subtitle}</span>
                         </span>
                       </button>
                     )
@@ -419,15 +464,62 @@ export function SiteSettingsPage() {
                 </div>
               </div>
             ))}
+
+            {site.customThemePresets.length > 0 ? (
+              <div>
+                <p className="mb-2 text-xs font-bold tracking-[0.06em] text-gold-deep uppercase">Preset do Admin tạo</p>
+                <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                  {site.customThemePresets.map((preset) => {
+                    const selected = themePreset === preset.id
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => {
+                          set('themePreset', preset.id)
+                          paintTheme({ ...preset.theme }, 'gradient', preset.id)
+                        }}
+                        className={cn(
+                          'flex min-h-10 items-center gap-3 rounded-2xl border p-2.5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50',
+                          selected ? 'border-button bg-button-soft ring-2 ring-button/35' : 'border-gold/35 bg-paper hover:border-gold-deep/60',
+                        )}
+                      >
+                        <span className="relative h-12 w-16 shrink-0 overflow-hidden rounded-xl border border-ink/15 shadow-xs">
+                          <img src={apiAssetUrl(preset.imageUrl)} alt="" className="h-full w-full object-cover" />
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block truncate text-sm font-semibold text-ink">{preset.label}</span>
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            ) : null}
           </div>
         ) : null}
+
+        <AdminCustomPresetSection
+          presets={site.customThemePresets}
+          onSiteSynced={(nextSite) => {
+            setForm((f) => ({
+              ...f,
+              theme: { ...nextSite.theme },
+              backgroundMode: nextSite.backgroundMode,
+              themePreset: nextSite.themePreset,
+              studentAllowedThemes: [...nextSite.studentAllowedThemes],
+            }))
+          }}
+          onNotice={(text) => setNotice(flashNotice(text))}
+        />
 
         <div className="mt-6 border-t border-gold/25 pt-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 className="text-base font-semibold text-ink">Cho phép học viên tự chọn Theme</h3>
               <p className="mt-0.5 text-xs text-ink-soft">
-                Tick các chủ đề bạn muốn mở trong mục Cài đặt cá nhân của học viên ({studentAllowedThemes.length}/{THEME_PRESETS.length} chủ đề đang mở). Học viên vẫn giữ lựa chọn nếu được phép, và tự về mặc định của lớp nếu bị bỏ tick.
+                Tick các chủ đề bạn muốn mở trong mục Cài đặt cá nhân của học viên ({studentAllowedThemes.length}/{totalPresetCount} chủ đề đang mở). Học viên vẫn giữ lựa chọn nếu được phép, và tự về mặc định của lớp nếu bị bỏ tick.
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -435,7 +527,12 @@ export function SiteSettingsPage() {
                 type="button"
                 variant="paper"
                 className="px-3 py-1.5 text-xs"
-                onClick={() => set('studentAllowedThemes', THEME_PRESETS.map((p) => p.id))}
+                onClick={() =>
+                  set('studentAllowedThemes', [
+                    ...THEME_PRESETS.map((p) => p.id),
+                    ...site.customThemePresets.map((p) => p.id),
+                  ])
+                }
               >
                 Chọn tất cả
               </Button>
@@ -478,22 +575,52 @@ export function SiteSettingsPage() {
                 </label>
               )
             })}
+            {site.customThemePresets.map((preset) => {
+              const checked = studentAllowedThemes.includes(preset.id)
+              return (
+                <label
+                  key={preset.id}
+                  className={cn(
+                    'flex cursor-pointer items-center gap-3 rounded-2xl border p-2.5 text-left transition',
+                    checked ? 'border-button bg-button-soft/75' : 'border-gold/25 bg-paper/75 opacity-75 hover:opacity-100',
+                  )}
+                >
+                  <input
+                    type="checkbox"
+                    className="size-4 shrink-0 accent-[var(--color-button)]"
+                    checked={checked}
+                    onChange={() => toggleAllowedTheme(preset.id)}
+                  />
+                  <span className="relative h-9 w-12 shrink-0 overflow-hidden rounded-lg border border-ink/15">
+                    <img src={apiAssetUrl(preset.imageUrl)} alt="" className="h-full w-full object-cover" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-xs font-semibold text-ink">{preset.label}</span>
+                  </span>
+                </label>
+              )
+            })}
           </div>
         </div>
 
         <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-gold/25 pt-5">
           <div>
             <p className="text-sm font-semibold text-ink">Bảng màu mặc định: Academic Navy &amp; Đỏ Đô</p>
-            <p className="text-xs text-ink-soft">Chủ đạo {DEFAULT_SITE_THEME.primary} • Nhấn {DEFAULT_SITE_THEME.primarySoft} • Nền {DEFAULT_SITE_THEME.paper} • Điểm nhấn Đỏ Đô #d9232e</p>
+            <p className="text-xs text-ink-soft">
+              {isBuiltInSeasonalPreset
+                ? 'Chủ đề mùa/lễ hội đang tự dùng bảng màu riêng. Chọn Xanh Học Thuật Chuẩn hoặc Màu đơn sắc cố định để tự chỉnh 4 màu.'
+                : `Chủ đạo ${DEFAULT_SITE_THEME.primary} • Nhấn ${DEFAULT_SITE_THEME.primarySoft} • Nền ${DEFAULT_SITE_THEME.paper} • Điểm nhấn Đỏ Đô #d9232e`}
+            </p>
           </div>
           <Button
             type="button"
             variant="ghost"
             disabled={
-              theme.primary.toLowerCase() === DEFAULT_SITE_THEME.primary &&
-              theme.primarySoft.toLowerCase() === DEFAULT_SITE_THEME.primarySoft &&
-              theme.paper.toLowerCase() === DEFAULT_SITE_THEME.paper &&
-              (theme.button ?? DEFAULT_SITE_THEME.button!).toLowerCase() === DEFAULT_SITE_THEME.button!
+              isBuiltInSeasonalPreset ||
+              (theme.primary.toLowerCase() === DEFAULT_SITE_THEME.primary &&
+                theme.primarySoft.toLowerCase() === DEFAULT_SITE_THEME.primarySoft &&
+                theme.paper.toLowerCase() === DEFAULT_SITE_THEME.paper &&
+                (theme.button ?? DEFAULT_SITE_THEME.button!).toLowerCase() === DEFAULT_SITE_THEME.button!)
             }
             onClick={() => paintTheme({ ...DEFAULT_SITE_THEME })}
           >
@@ -501,17 +628,58 @@ export function SiteSettingsPage() {
           </Button>
         </div>
 
-        <div className="mt-4 grid gap-4 sm:grid-cols-2">
-          <ColorField label="Màu chủ đạo (Fixed/Sky)" value={theme.primary} onChange={(primary) => paintTheme({ ...theme, primary })} />
-          <ColorField label="Màu nhấn nhạt" value={theme.primarySoft} onChange={(primarySoft) => paintTheme({ ...theme, primarySoft })} />
-          <ColorField label="Màu nền cố định" value={theme.paper} onChange={(paper) => paintTheme({ ...theme, paper })} />
-          <ColorField label="Màu nút chính" value={theme.button ?? DEFAULT_SITE_THEME.button!} onChange={(button) => paintTheme({ ...theme, button })} />
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          <AnnotatedColorField
+            fieldKey="primary"
+            value={effectiveMiniTheme.primary}
+            compareBg={effectiveMiniTheme.paper}
+            disabled={isBuiltInSeasonalPreset}
+            onChange={(primary) => paintTheme({ ...theme, primary })}
+          />
+          <AnnotatedColorField
+            fieldKey="primarySoft"
+            value={effectiveMiniTheme.primarySoft}
+            disabled={isBuiltInSeasonalPreset}
+            onChange={(primarySoft) => paintTheme({ ...theme, primarySoft })}
+          />
+          <AnnotatedColorField
+            fieldKey="paper"
+            value={effectiveMiniTheme.paper}
+            disabled={isBuiltInSeasonalPreset}
+            onChange={(paper) => paintTheme({ ...theme, paper })}
+          />
+          <AnnotatedColorField
+            fieldKey="button"
+            value={effectiveMiniTheme.button ?? DEFAULT_SITE_THEME.button!}
+            disabled={isBuiltInSeasonalPreset}
+            onChange={(button) => paintTheme({ ...theme, button })}
+          />
         </div>
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          <Badge>Xem thử</Badge>
-          <span className="rounded-full px-3 py-1 text-xs font-semibold" style={{ background: buttonLook.background, color: buttonLook.ink }}>Nút chính</span>
-          <span className="rounded-full bg-crimson-soft px-3 py-1 text-xs font-semibold text-crimson">Điểm nhấn Đỏ Đô</span>
-          <span className="rounded-full bg-teal-soft px-3 py-1 text-xs font-semibold text-navy">Nhấn nhạt</span>
+        <div className="mt-5">
+          <ThemeLivePreview
+            theme={effectiveMiniTheme}
+            backgroundImageUrl={activeCustomPreset ? apiAssetUrl(activeCustomPreset.imageUrl) : null}
+            scrimOpacity={activeCustomPreset?.scrimOpacity}
+            mode={colorMode}
+            previewing={fullPreviewOn}
+            onToggleFullPreview={() => {
+              setFullPreviewOn((v) => {
+                const next = !v
+                if (next) {
+                  setThemePreview({
+                    theme,
+                    backgroundMode,
+                    themePreset,
+                    customBgUrl: activeCustomPreset ? apiAssetUrl(activeCustomPreset.imageUrl) : null,
+                    customScrim: activeCustomPreset?.scrimOpacity,
+                  })
+                } else {
+                  setThemePreview(null)
+                }
+                return next
+              })
+            }}
+          />
         </div>
         <SectionSave section="theme" saving={saving} error={err} onSave={saveSection} />
       </Card>
@@ -541,17 +709,5 @@ function SectionSave({
         </p>
       ) : null}
     </div>
-  )
-}
-
-function ColorField({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
-  return (
-    <label className="text-sm font-medium">
-      {label}
-      <span className="mt-1 flex items-center gap-2">
-        <input className="h-10 w-14 cursor-pointer rounded-lg border border-gold/40 bg-cream" type="color" value={value} onChange={(e) => onChange(e.target.value)} />
-        <Input className={cn(field, 'font-mono')} value={value} onChange={(e) => onChange(e.target.value)} />
-      </span>
-    </label>
   )
 }

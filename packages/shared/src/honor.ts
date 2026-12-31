@@ -1,6 +1,20 @@
 import { z } from 'zod'
 import { AVATAR_FRAME_IDS } from './frames'
-import { PET_EGG_IDS, PET_SKIN_IDS, type PetCompanionSummaryDto, type PetEggId, type PetSkinId } from './pets'
+import {
+  PET_EGG_IDS,
+  PET_INVENTORY_ITEM_IDS,
+  PET_SKIN_IDS,
+  type PetCompanionSummaryDto,
+  type PetEggId,
+  type PetInventoryItemId,
+  type PetSkinId,
+} from './pets'
+
+export const PET_LEADERBOARD_MODES = ['strongest', 'collector'] as const
+export type PetLeaderboardMode = (typeof PET_LEADERBOARD_MODES)[number]
+
+export const PET_HONOR_PERIODS = ['week', 'month'] as const
+export type PetHonorPeriod = (typeof PET_HONOR_PERIODS)[number]
 
 /** EXP from the first time a sentence pattern is answered correctly, plus Streak bonus and reward cycles. */
 
@@ -163,7 +177,45 @@ export type RewardTierConfig = {
   petEggId?: PetEggId | null
 }
 
-export type HonorRewardConfig = Record<HonorScope, Record<HonorPeriod, RewardTierConfig[]>>
+export type PetHonorRewardTier = {
+  place: 1 | 2 | 3
+  points: number
+  itemId: PetInventoryItemId | null
+  itemQty: number
+}
+
+export type PetHonorRewardConfig = Record<HonorScope, Record<PetHonorPeriod, PetHonorRewardTier[]>>
+
+export const DEFAULT_PET_HONOR_REWARD_CONFIG: PetHonorRewardConfig = {
+  class: {
+    week: [
+      { place: 1, points: 60, itemId: 'food-epic', itemQty: 1 },
+      { place: 2, points: 40, itemId: 'food-rare', itemQty: 2 },
+      { place: 3, points: 25, itemId: 'food-rare', itemQty: 1 },
+    ],
+    month: [
+      { place: 1, points: 200, itemId: 'egg-epic', itemQty: 1 },
+      { place: 2, points: 120, itemId: 'evo-stone', itemQty: 1 },
+      { place: 3, points: 80, itemId: 'food-epic', itemQty: 1 },
+    ],
+  },
+  center: {
+    week: [
+      { place: 1, points: 150, itemId: 'egg-rare', itemQty: 1 },
+      { place: 2, points: 100, itemId: 'food-epic', itemQty: 1 },
+      { place: 3, points: 60, itemId: 'food-rare', itemQty: 2 },
+    ],
+    month: [
+      { place: 1, points: 500, itemId: 'egg-legendary', itemQty: 1 },
+      { place: 2, points: 320, itemId: 'egg-epic', itemQty: 1 },
+      { place: 3, points: 200, itemId: 'food-legendary', itemQty: 1 },
+    ],
+  },
+}
+
+export type HonorRewardConfig = Record<HonorScope, Record<HonorPeriod, RewardTierConfig[]>> & {
+  pet?: PetHonorRewardConfig
+}
 
 export const DEFAULT_HONOR_REWARD_CONFIG: HonorRewardConfig = {
   class: {
@@ -212,10 +264,38 @@ const tierConfigSchema = z.object({
 
 const periodConfigSchema = z.array(tierConfigSchema).length(3)
 
+const petTierConfigSchema = z.object({
+  place: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+  points: z.number().int().min(0).max(100_000),
+  itemId: z.enum(PET_INVENTORY_ITEM_IDS).nullable().optional(),
+  itemQty: z.number().int().min(0).max(50).optional(),
+})
+
+const petPeriodConfigSchema = z.array(petTierConfigSchema).length(3)
+
+export const petHonorRewardConfigSchema = z.object({
+  class: z.object({ week: petPeriodConfigSchema, month: petPeriodConfigSchema }),
+  center: z.object({ week: petPeriodConfigSchema, month: petPeriodConfigSchema }),
+})
+
 export const honorRewardConfigSchema = z.object({
   class: z.object({ week: periodConfigSchema, month: periodConfigSchema, year: periodConfigSchema.optional() }),
   center: z.object({ week: periodConfigSchema, month: periodConfigSchema, year: periodConfigSchema.optional() }),
+  pet: petHonorRewardConfigSchema.optional(),
 })
+
+function cloneDefaultPetConfig(): PetHonorRewardConfig {
+  return {
+    class: {
+      week: DEFAULT_PET_HONOR_REWARD_CONFIG.class.week.map((t) => ({ ...t })),
+      month: DEFAULT_PET_HONOR_REWARD_CONFIG.class.month.map((t) => ({ ...t })),
+    },
+    center: {
+      week: DEFAULT_PET_HONOR_REWARD_CONFIG.center.week.map((t) => ({ ...t })),
+      month: DEFAULT_PET_HONOR_REWARD_CONFIG.center.month.map((t) => ({ ...t })),
+    },
+  }
+}
 
 function cloneDefaultConfig(): HonorRewardConfig {
   return {
@@ -229,6 +309,7 @@ function cloneDefaultConfig(): HonorRewardConfig {
       month: DEFAULT_HONOR_REWARD_CONFIG.center.month.map((t) => ({ ...t })),
       year: DEFAULT_HONOR_REWARD_CONFIG.center.year.map((t) => ({ ...t })),
     },
+    pet: cloneDefaultPetConfig(),
   }
 }
 
@@ -248,6 +329,22 @@ export function normalizeHonorRewardConfig(raw: unknown): HonorRewardConfig {
         petEggId: cur.petEggId === undefined ? def.petEggId : cur.petEggId,
       }
     })
+  const sortPetTiers = (
+    list: Array<{ place: 1 | 2 | 3; points: number; itemId?: PetInventoryItemId | null; itemQty?: number }> | undefined,
+    defaults: PetHonorRewardTier[],
+  ): PetHonorRewardTier[] =>
+    ([1, 2, 3] as const).map((p) => {
+      const def = defaults.find((d) => d.place === p)!
+      const cur = list?.find((t) => t.place === p) ?? list?.[p - 1]
+      if (!cur) return { ...def }
+      const itemId = cur.itemId === undefined ? def.itemId : cur.itemId
+      return {
+        place: p,
+        points: cur.points,
+        itemId,
+        itemQty: itemId ? Math.max(1, cur.itemQty ?? def.itemQty) : 0,
+      }
+    })
   return {
     class: {
       week: sortTiers(parsed.data.class.week, DEFAULT_HONOR_REWARD_CONFIG.class.week),
@@ -258,6 +355,16 @@ export function normalizeHonorRewardConfig(raw: unknown): HonorRewardConfig {
       week: sortTiers(parsed.data.center.week, DEFAULT_HONOR_REWARD_CONFIG.center.week),
       month: sortTiers(parsed.data.center.month, DEFAULT_HONOR_REWARD_CONFIG.center.month),
       year: sortTiers(parsed.data.center.year ?? DEFAULT_HONOR_REWARD_CONFIG.center.year, DEFAULT_HONOR_REWARD_CONFIG.center.year),
+    },
+    pet: {
+      class: {
+        week: sortPetTiers(parsed.data.pet?.class.week, DEFAULT_PET_HONOR_REWARD_CONFIG.class.week),
+        month: sortPetTiers(parsed.data.pet?.class.month, DEFAULT_PET_HONOR_REWARD_CONFIG.class.month),
+      },
+      center: {
+        week: sortPetTiers(parsed.data.pet?.center.week, DEFAULT_PET_HONOR_REWARD_CONFIG.center.week),
+        month: sortPetTiers(parsed.data.pet?.center.month, DEFAULT_PET_HONOR_REWARD_CONFIG.center.month),
+      },
     },
   }
 }
@@ -331,15 +438,79 @@ export type StaffClassBoardDto = {
   boards: Record<HonorPeriod, { entries: HonorEntryDto[]; participants: number; endsAt: string }>
 }
 
+export const earlySettlePetHonorSchema = z
+  .object({
+    scope: z.enum(HONOR_SCOPES),
+    mode: z.enum(PET_LEADERBOARD_MODES),
+    period: z.enum(PET_HONOR_PERIODS),
+    classId: z.string().uuid().optional(),
+  })
+  .refine((v) => v.scope !== 'class' || Boolean(v.classId), { message: 'Chọn lớp cần chốt thưởng Pet.', path: ['classId'] })
+export type EarlySettlePetHonorInput = z.infer<typeof earlySettlePetHonorSchema>
+
+export type PetHonorEntryDto = {
+  place: number
+  userId: string
+  name: string
+  avatarUrl: string | null
+  avatarFrame: string
+  className: string
+  score: number
+  speciesCount: number
+  featuredPet: PetCompanionSummaryDto
+  you: boolean
+}
+
+export type PetHonorScopedDto = {
+  entries: PetHonorEntryDto[]
+  you: PetHonorEntryDto | null
+  participants: number
+}
+
+export type PetHonorBoardDto = {
+  enabled: boolean
+  weekStart: string
+  monthKey: string
+  weekEndsAt: string
+  monthEndsAt: string
+  className: string | null
+  boards: {
+    class: Record<PetLeaderboardMode, PetHonorScopedDto>
+    center: Record<PetLeaderboardMode, PetHonorScopedDto>
+  }
+  rewardConfig: PetHonorRewardConfig
+}
+
+export type StaffPetClassBoardDto = {
+  classId: string
+  className: string
+  boards: Record<PetLeaderboardMode, { entries: PetHonorEntryDto[]; participants: number }>
+}
+
+export type StaffPetHonorDto = {
+  enabled: boolean
+  weekStart: string
+  monthKey: string
+  weekEndsAt: string
+  monthEndsAt: string
+  center: Record<PetLeaderboardMode, { entries: PetHonorEntryDto[]; participants: number }>
+  classes: StaffPetClassBoardDto[]
+  rewardConfig: PetHonorRewardConfig
+  settlements: HonorSettlementDto[]
+}
+
 export type SettlementWinnerDto = {
   place: 1 | 2 | 3
   userId: string
   name: string
   periodXp: number
   points: number
-  frameId: string
+  frameId?: string | null
   petSkinId?: string
   petEggId?: string | null
+  itemId?: PetInventoryItemId | null
+  itemQty?: number
+  petScore?: number
 }
 
 export type HonorSettlementDto = {
