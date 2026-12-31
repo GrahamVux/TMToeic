@@ -286,12 +286,29 @@ export function getPetSpeciesDef(speciesId: string): PetSpeciesDef {
   return PET_SPECIES.find((s) => s.id === speciesId) ?? PET_SPECIES[0]
 }
 
+export function normalizePetAssetBase(baseUrl?: string): string {
+  const trimmed = (baseUrl ?? '').trim().replace(/\/+$/, '')
+  return trimmed || '/pets'
+}
+
 export function petModelFilename(speciesId: string, stage: PetStage): string {
   return `${speciesId}-stage-${stage}.glb`
 }
 
-export function petModelUrl(speciesId: string, stage: PetStage): string {
-  return `/pets/models/${petModelFilename(speciesId, stage)}`
+export function petModelUrl(speciesId: string, stage: PetStage, baseUrl?: string): string {
+  return `${normalizePetAssetBase(baseUrl)}/models/${petModelFilename(speciesId, stage)}`
+}
+
+export function petThumbFilename(speciesId: string, stage: PetStage): string {
+  return `${speciesId}-stage-${stage}.webp`
+}
+
+export function petThumbUrl(speciesId: string, stage: PetStage, baseUrl?: string): string {
+  return `${normalizePetAssetBase(baseUrl)}/thumbs/${petThumbFilename(speciesId, stage)}`
+}
+
+export function petManifestUrl(baseUrl?: string): string {
+  return `${normalizePetAssetBase(baseUrl)}/models/manifest.json`
 }
 
 export const PET_EGG_IDS = ['egg-common', 'egg-rare', 'egg-epic', 'egg-legendary'] as const

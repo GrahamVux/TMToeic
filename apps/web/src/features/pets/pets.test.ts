@@ -5,7 +5,12 @@ import {
   effectivePetDisplayStage,
   effectivePetSkin,
   normalizeHonorRewardConfig,
+  normalizePetAssetBase,
+  petManifestUrl,
   petModelFilename,
+  petModelUrl,
+  petThumbFilename,
+  petThumbUrl,
   xpForNextLevel,
 } from '@toeic/shared'
 import { describe, expect, it } from 'vitest'
@@ -20,6 +25,30 @@ describe('Pet domain rules', () => {
     const filenames = PET_SPECIES.flatMap((sp) => sp.stages.map((st) => petModelFilename(sp.id, st.stage)))
     expect(filenames).toHaveLength(66)
     expect(new Set(filenames).size).toBe(66)
+
+    const thumbNames = PET_SPECIES.flatMap((sp) => sp.stages.map((st) => petThumbFilename(sp.id, st.stage)))
+    expect(thumbNames).toHaveLength(66)
+    expect(new Set(thumbNames).size).toBe(66)
+    expect(thumbNames.every((name) => name.endsWith('.webp'))).toBe(true)
+  })
+
+  it('normalizes pet asset base URLs and builds model, thumbnail, and manifest URLs', () => {
+    expect(normalizePetAssetBase(undefined)).toBe('/pets')
+    expect(normalizePetAssetBase('')).toBe('/pets')
+    expect(normalizePetAssetBase('   ')).toBe('/pets')
+    expect(normalizePetAssetBase('/')).toBe('/pets')
+    expect(normalizePetAssetBase('///')).toBe('/pets')
+    expect(normalizePetAssetBase('https://assets.example.com/pets/')).toBe('https://assets.example.com/pets')
+    expect(normalizePetAssetBase('https://assets.example.com/pets///')).toBe('https://assets.example.com/pets')
+
+    expect(petThumbUrl('sprout-slime', 3)).toBe('/pets/thumbs/sprout-slime-stage-3.webp')
+    expect(petModelUrl('sprout-slime', 3)).toBe('/pets/models/sprout-slime-stage-3.glb')
+    expect(petManifestUrl()).toBe('/pets/models/manifest.json')
+
+    const cdn = 'https://assets.example.com/pets/v1/'
+    expect(petThumbUrl('ember-fox', 2, cdn)).toBe('https://assets.example.com/pets/v1/thumbs/ember-fox-stage-2.webp')
+    expect(petModelUrl('ember-fox', 2, cdn)).toBe('https://assets.example.com/pets/v1/models/ember-fox-stage-2.glb')
+    expect(petManifestUrl(cdn)).toBe('https://assets.example.com/pets/v1/models/manifest.json')
   })
 
   it('levels up pets cleanly and caps at level 50', () => {

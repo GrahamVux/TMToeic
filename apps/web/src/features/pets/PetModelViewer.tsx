@@ -5,14 +5,18 @@ import {
   effectivePetDisplayStage,
   getPetSkinDef,
   getPetSpeciesDef,
+  petManifestUrl,
   petModelFilename,
   petModelUrl,
+  petThumbUrl,
   type PetCompanionSummaryDto,
   type PetSkinId,
   type PetSpeciesId,
   type PetStage,
 } from '@toeic/shared'
 import { useEffect, useRef, useState } from 'react'
+
+const PET_ASSETS_BASE = (import.meta.env.VITE_PET_ASSETS_BASE_URL as string | undefined)?.trim() || undefined
 
 let manifestPromise: Promise<Set<string>> | null = null
 let modelViewerLoaded = false
@@ -24,14 +28,16 @@ function toStringSet(arr: unknown): Set<string> {
 
 function loadModelManifest(): Promise<Set<string>> {
   if (!manifestPromise) {
-    manifestPromise = fetch('/pets/models/manifest.json')
+    manifestPromise = fetch(petManifestUrl(PET_ASSETS_BASE))
       .then(async (res) => {
-        const ct = res.headers.get('content-type') ?? ''
-        if (!res.ok || !ct.includes('json')) return new Set<string>()
+        if (!res.ok) throw new Error(`Manifest HTTP ${res.status}`)
         const data = (await res.json()) as { models?: unknown }
         return toStringSet(data.models)
       })
-      .catch(() => new Set<string>())
+      .catch(() => {
+        manifestPromise = null
+        return new Set<string>()
+      })
   }
   return manifestPromise
 }
@@ -56,11 +62,14 @@ export function PetModelViewer({
   const species = getPetSpeciesDef(speciesId)
   const skin = getPetSkinDef(skinId)
   const filename = petModelFilename(species.id, stage)
+  const thumbUrl = petThumbUrl(species.id, stage, PET_ASSETS_BASE)
   const use3d = (mode ?? (size === 'xs' || !interactive ? '2d' : '3d')) === '3d'
   const [modelSrc, setModelSrc] = useState<string | null>(null)
   const [checkingManifest, setCheckingManifest] = useState(use3d)
   const [viewerReady, setViewerReady] = useState(modelViewerLoaded)
   const [modelLoaded, setModelLoaded] = useState(false)
+  const [failedThumbUrl, setFailedThumbUrl] = useState<string | null>(null)
+  const thumbFailed = failedThumbUrl === thumbUrl
   const viewerRef = useRef<HTMLElement | null>(null)
   const reducedMotion =
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -84,7 +93,7 @@ export function PetModelViewer({
       timerId = window.setTimeout(() => {
         void loadModelManifest().then((manifest) => {
           if (!alive) return
-          const src = manifest.has(filename) ? petModelUrl(species.id, stage) : null
+          const src = manifest.has(filename) ? petModelUrl(species.id, stage, PET_ASSETS_BASE) : null
           setModelSrc(src)
           setCheckingManifest(false)
           if (src && !modelViewerLoaded) {
@@ -174,7 +183,24 @@ export function PetModelViewer({
       ) : null}
 
       {!use3d || !modelSrc || !viewerReady || !modelLoaded ? (
-        <ProceduralPetFigure speciesId={species.id} stage={stage} skinRing={hasSkin ? skin.ring : null} />
+        !thumbFailed ? (
+          <img
+            src={thumbUrl}
+            alt={`${species.stages[stage - 1].name} (Bậc ${stage})`}
+            loading={isMini || use3d ? 'eager' : 'lazy'}
+            decoding="async"
+            draggable={false}
+            onError={() => setFailedThumbUrl(thumbUrl)}
+            className={cn(
+              'relative z-10 object-contain select-none',
+              isMini
+                ? 'h-[92%] w-[92%]'
+                : 'h-[88%] w-[88%] drop-shadow-[0_10px_16px_rgba(15,23,42,0.22)]',
+            )}
+          />
+        ) : (
+          <ProceduralPetFigure speciesId={species.id} stage={stage} skinRing={hasSkin ? skin.ring : null} />
+        )
       ) : null}
 
       {use3d && modelSrc && viewerReady ? (
