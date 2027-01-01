@@ -6,7 +6,7 @@
  * If this function does run, forward only the headers the API needs. Copying Cloudflare
  * client-IP headers makes Render count every subrequest against the visitor.
  */
-const FALLBACK_API = 'https://toeic-api-2jb7.onrender.com'
+const FALLBACK_API = 'https://toeic-api-prod.onrender.com'
 const PASS = ['accept', 'accept-language', 'content-type', 'cookie', 'origin', 'referer', 'user-agent', 'range', 'if-none-match', 'if-modified-since', 'x-toeic-client', 'x-toeic-view-as']
 
 export async function onRequest(context) {

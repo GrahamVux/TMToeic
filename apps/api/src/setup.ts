@@ -9,10 +9,39 @@ import { APP_CONFIG, type AppConfig } from './config/app-config'
 export const API_PREFIX = 'api/v1'
 
 const PAGES_ORIGIN = /^https:\/\/([a-z0-9-]+\.)?toeic-prod\.pages\.dev$/i
+const VERCEL_TMTOEIC_ORIGIN =
+  /^https:\/\/tmtoeic-dev(?:-(?:git-[a-z0-9-]+|[a-z0-9]{7,12})-grxtnq(?:s-projects)?|-grxtnq(?:s-projects)?)?\.vercel\.app$/i
+const VERCEL_PROJECT_ORIGIN = /^https:\/\/([a-z0-9-]+)\.vercel\.app$/i
+const REGEX_META = /[.+?^${}()|[\]\\]/g
 
-/** Pages calls the API cross-site. Allow that host even when the Render env list is stale. */
+/**
+ * Pages and Vercel deployments call the API cross-site. Allow the known project origins,
+ * configured origins (exact or `*` subdomain wildcards), and grxtnq-scoped Vercel previews
+ * so branch/preview deployments stay connected even if Render env vars lag behind.
+ */
 export function allowedApiOrigin(origin: string, configured: string[]): boolean {
-  return configured.includes(origin) || PAGES_ORIGIN.test(origin)
+  const norm = origin.trim().replace(/\/+$/, '').toLowerCase()
+  if (!norm) return false
+  if (PAGES_ORIGIN.test(norm) || VERCEL_TMTOEIC_ORIGIN.test(norm)) return true
+
+  for (const rawEntry of configured) {
+    const entry = rawEntry.trim().replace(/\/+$/, '').toLowerCase()
+    if (!entry) continue
+    if (norm === entry) return true
+    if (entry.includes('*')) {
+      const pattern = entry.replace(REGEX_META, '\\$&').replace(/\*/g, '[a-z0-9-]+')
+      if (new RegExp(`^${pattern}$`).test(norm)) return true
+    }
+    const vercelMatch = VERCEL_PROJECT_ORIGIN.exec(entry)
+    if (vercelMatch) {
+      const proj = vercelMatch[1]
+      const scoped = new RegExp(
+        `^https://${proj}(?:-(?:git-[a-z0-9-]+|[a-z0-9]{7,12})-grxtnq(?:s-projects)?|-grxtnq(?:s-projects)?)\\.vercel\\.app$`,
+      )
+      if (scoped.test(norm)) return true
+    }
+  }
+  return false
 }
 
 /** Shared by main.ts and e2e tests so tests exercise the real HTTP pipeline. */

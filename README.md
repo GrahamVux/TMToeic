@@ -27,7 +27,7 @@ npm run dev          # build shared → chạy API (:3001) + web (:5173, proxy /
 
 ## Deploy
 
-Hai môi trường tách database, tách API, tách kho file. Site cũ (`toeic-api-2jb7`) giữ nguyên cho đến khi bản mới đăng nhập được.
+Hai môi trường tách database, tách API, tách kho file.
 
 | | Production | Dev |
 | --- | --- | --- |
@@ -37,7 +37,7 @@ Hai môi trường tách database, tách API, tách kho file. Site cũ (`toeic-a
 | Database | Supabase project mới | Supabase project mới khác |
 | File | bucket R2 riêng | bucket R2 riêng |
 
-Web gọi `/api` cùng tên miền. Pages dùng `functions/api/[[path]].js` (đặt `API_ORIGIN` = URL Render production). Vercel chuyển `/api` sang `https://toeic-api-dev.onrender.com` qua `vercel.json`. API tự chạy migration khi khởi động (`AUTO_MIGRATE`). `DATABASE_URL` lấy chuỗi **Session pooler**, cổng **5432**.
+Trên Cloudflare Pages và Vercel, trình duyệt gọi trực tiếp Render theo nhánh build (`main` → `toeic-api-prod`, `dev-version` → `toeic-api-dev`) và tự retry khi Render gói Free đang cold-start; `functions/api/[[path]].js` và `api/[...path].js` chỉ làm fallback khi gọi `/api` cùng tên miền. API tự chạy migration khi khởi động (`AUTO_MIGRATE`). `DATABASE_URL` lấy chuỗi **Session pooler**, cổng **5432**.
 - Cấu hình: copy `apps/api/.env.example` → `apps/api/.env` (API tự nạp `.env` trong thư mục `apps/api`; biến môi trường thật luôn được ưu tiên).
 
 ## Tài khoản & phân quyền

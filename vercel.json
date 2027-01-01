@@ -5,7 +5,6 @@
   "buildCommand": "npm run build -w @toeic/shared && npm run build -w @toeic/web",
   "outputDirectory": "apps/web/dist",
   "rewrites": [
-    { "source": "/api/:path*", "destination": "https://toeic-api-dev.onrender.com/api/:path*" },
     { "source": "/((?!api/).*)", "destination": "/index.html" }
   ]
 }

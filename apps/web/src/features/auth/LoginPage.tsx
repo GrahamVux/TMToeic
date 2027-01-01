@@ -7,7 +7,7 @@ import { useSite } from '@/features/site/SiteSettingsProvider'
 import { ApiError } from '@/lib/api'
 import { ERROR_CODES, homePathForRole, loginSchema } from '@toeic/shared'
 import { PhoneCall } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 
 const LOGIN_DENIED = new Set<string>([
@@ -29,6 +29,16 @@ export function LoginPage() {
   const [denied, setDenied] = useState(false)
   const [recover, setRecover] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [warmingUp, setWarmingUp] = useState(false)
+
+  useEffect(() => {
+    if (!busy) {
+      setWarmingUp(false)
+      return
+    }
+    const timer = window.setTimeout(() => setWarmingUp(true), 4000)
+    return () => window.clearTimeout(timer)
+  }, [busy])
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -130,7 +140,7 @@ export function LoginPage() {
             </p>
           ) : null}
           <Button className="mt-6 w-full" type="submit" loading={busy}>
-            {busy ? 'Đang đăng nhập…' : 'Đăng nhập'}
+            {busy ? (warmingUp ? 'Máy chủ đang khởi động, vui lòng chờ…' : 'Đang đăng nhập…') : 'Đăng nhập'}
           </Button>
           <button
             type="button"

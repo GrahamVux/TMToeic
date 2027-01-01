@@ -3,8 +3,18 @@ import react from '@vitejs/plugin-react'
 import { fileURLToPath, URL } from 'node:url'
 import { defineConfig } from 'vite'
 
+const deployBranch = (
+  process.env.VITE_DEPLOY_BRANCH ??
+  process.env.VERCEL_GIT_COMMIT_REF ??
+  process.env.CF_PAGES_BRANCH ??
+  ''
+).trim()
+
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  define: {
+    __DEPLOY_BRANCH__: JSON.stringify(deployBranch),
+  },
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),

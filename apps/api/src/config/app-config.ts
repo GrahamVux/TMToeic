@@ -114,7 +114,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
     nodeEnv: e.NODE_ENV,
     isProd,
     port: e.PORT,
-    corsOrigins: e.CORS_ORIGINS.split(',').map((s) => s.trim()).filter(Boolean),
+    corsOrigins: e.CORS_ORIGINS.split(',').map((s) => s.trim().replace(/\/+$/, '')).filter(Boolean),
     databaseUrl: e.DATABASE_URL || undefined,
     pgliteDir: e.PGLITE_DIR === 'memory' || isAbsolute(e.PGLITE_DIR) ? e.PGLITE_DIR : resolve(join(__dirname, '..', '..'), e.PGLITE_DIR),
     autoMigrate: e.AUTO_MIGRATE ?? true,

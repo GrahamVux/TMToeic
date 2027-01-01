@@ -1,20 +1,31 @@
 import { CSRF_HEADER, CSRF_HEADER_VALUE, ERROR_CODES, type ApiErrorBody, type ErrorCode } from '@toeic/shared'
 import { viewAsHeaders } from './view-as'
 
-/** Production Pages host. Its Function proxy shares a few Cloudflare IPs, and Render's Cloudflare answers 429. */
-const PROD_PAGES_API = 'https://toeic-api-prod.onrender.com/api/v1'
+declare const __DEPLOY_BRANCH__: string | undefined
+
+const PROD_API = 'https://toeic-api-prod.onrender.com/api/v1'
+const DEV_API = 'https://toeic-api-dev.onrender.com/api/v1'
+const LOCAL_HOSTS = new Set(['', 'localhost', '127.0.0.1', '::1', '[::1]'])
+
+// Render Free spins down after inactivity (~45-50s wake-up) and returns a non-JSON 502/503/504 HTML interstitial.
+const GATEWAY_RETRY_DELAYS_MS = [1500, 2500, 4000, 6000, 8000, 10000, 10000, 10000]
+const GET_NETWORK_RETRY_DELAYS_MS = [1000, 2500]
+const RETRYABLE_GATEWAY_STATUS = new Set([502, 503, 504])
 
 /**
- * Local and Vercel stay on same-origin `/api/v1`. The production Pages site calls Render directly
- * so each student is their own IP. A Pages Function fetch is one shared Cloudflare IP, which
- * Render's Cloudflare challenges with HTTP 429.
+ * Local hosts stay on same-origin `/api/v1`. Deployed sites (Cloudflare Pages & Vercel)
+ * call Render directly based on the host and build branch so `main` always reaches production
+ * and `dev-version` / `tmtoeic-dev` reaches dev without proxy timeouts or shared-IP 429s.
  */
-export function resolveApiBase(raw: string | undefined, hostname?: string): string {
+export function resolveApiBase(raw: string | undefined, hostname?: string, deployBranch?: string): string {
   const v = raw?.trim()
-  if (v && !/^https?:\/\//i.test(v)) return v.replace(/\/$/, '')
-  if (v && /^https?:\/\//i.test(v)) return v.replace(/\/$/, '')
+  if (v) return v.replace(/\/$/, '')
   const host = (hostname ?? (typeof window !== 'undefined' ? window.location.hostname : '')).toLowerCase()
-  if (host === 'toeic-prod.pages.dev' || host.endsWith('.toeic-prod.pages.dev')) return PROD_PAGES_API
+  const branch = (deployBranch ?? (typeof __DEPLOY_BRANCH__ !== 'undefined' ? __DEPLOY_BRANCH__ : '')).trim().toLowerCase()
+  if (host === 'toeic-prod.pages.dev' || host.endsWith('.toeic-prod.pages.dev')) return PROD_API
+  if (LOCAL_HOSTS.has(host) || host.endsWith('.local')) return '/api/v1'
+  if (branch === 'main' || host.includes('-git-main-')) return PROD_API
+  if (branch !== '' || host === 'tmtoeic-dev.vercel.app' || /^tmtoeic-dev-.*\.vercel\.app$/.test(host)) return DEV_API
   return '/api/v1'
 }
 
@@ -60,9 +71,44 @@ export function onSessionLost(handler: () => void) {
 
 type Options = { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; body?: unknown }
 
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+function isTransientGatewayResponse(res: Response): boolean {
+  if (!RETRYABLE_GATEWAY_STATUS.has(res.status)) return false
+  const contentType = (res.headers.get('content-type') ?? '').toLowerCase()
+  return !contentType.includes('application/json')
+}
+
+async function fetchWithRetry(url: string, init: RequestInit, allowNetworkRetry: boolean): Promise<Response> {
+  let gatewayAttempt = 0
+  let networkAttempt = 0
+
+  while (true) {
+    try {
+      const res = await fetch(url, init)
+      if (isTransientGatewayResponse(res) && gatewayAttempt < GATEWAY_RETRY_DELAYS_MS.length) {
+        const delayMs = GATEWAY_RETRY_DELAYS_MS[gatewayAttempt++]
+        await sleep(delayMs)
+        continue
+      }
+      return res
+    } catch {
+      if (allowNetworkRetry && networkAttempt < GET_NETWORK_RETRY_DELAYS_MS.length) {
+        const delayMs = GET_NETWORK_RETRY_DELAYS_MS[networkAttempt++]
+        await sleep(delayMs)
+        continue
+      }
+      throw new ApiError(0, 'NETWORK', 'Không kết nối được máy chủ. Vui lòng kiểm tra mạng và thử lại.')
+    }
+  }
+}
+
 async function send(path: string, { method = 'GET', body }: Options): Promise<Response> {
-  try {
-    return await fetch(`${BASE}${path}`, {
+  return fetchWithRetry(
+    `${BASE}${path}`,
+    {
       method,
       credentials: 'include',
       headers: {
@@ -71,10 +117,9 @@ async function send(path: string, { method = 'GET', body }: Options): Promise<Re
         ...viewAsHeaders(),
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
-    })
-  } catch {
-    throw new ApiError(0, 'NETWORK', 'Không kết nối được máy chủ. Vui lòng kiểm tra mạng và thử lại.')
-  }
+    },
+    method === 'GET',
+  )
 }
 
 // Single-flight: parallel 401s share ONE refresh call. Refresh tokens rotate, so concurrent refreshes would look like token theft.
@@ -116,18 +161,17 @@ export async function api<T = void>(path: string, options: Options = {}): Promis
 
 /** POST a file as raw bytes (Listening audio). Same cookie and refresh behaviour as `api`. */
 export async function apiUpload<T = void>(path: string, file: Blob, contentType: string): Promise<T> {
-  const sendRaw = async () => {
-    try {
-      return await fetch(`${BASE}${path}`, {
+  const sendRaw = () =>
+    fetchWithRetry(
+      `${BASE}${path}`,
+      {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': contentType, [CSRF_HEADER]: CSRF_HEADER_VALUE, ...viewAsHeaders() },
         body: file,
-      })
-    } catch {
-      throw new ApiError(0, 'NETWORK', 'Không kết nối được máy chủ. Vui lòng kiểm tra mạng và thử lại.')
-    }
-  }
+      },
+      false,
+    )
 
   let res = await sendRaw()
   if (res.status === 401 && !NO_REFRESH.has(path.split('?')[0] ?? path)) {
@@ -144,18 +188,17 @@ export async function apiUpload<T = void>(path: string, file: Blob, contentType:
 
 /** Download a file the API returns as bytes (Excel export). Same cookie and refresh behaviour as `api`. */
 export async function apiDownload(path: string, file: Blob, contentType: string): Promise<{ blob: Blob; filename: string; headers: Headers }> {
-  const sendRaw = async () => {
-    try {
-      return await fetch(`${BASE}${path}`, {
+  const sendRaw = () =>
+    fetchWithRetry(
+      `${BASE}${path}`,
+      {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': contentType, [CSRF_HEADER]: CSRF_HEADER_VALUE, ...viewAsHeaders() },
         body: file,
-      })
-    } catch {
-      throw new ApiError(0, 'NETWORK', 'Không kết nối được máy chủ. Vui lòng kiểm tra mạng và thử lại.')
-    }
-  }
+      },
+      false,
+    )
 
   let res = await sendRaw()
   if (res.status === 401) {
@@ -172,17 +215,16 @@ export async function apiDownload(path: string, file: Blob, contentType: string)
 
 /** GET a file the API returns as bytes (class result workbook, Excel templates). */
 export async function apiGetFile(path: string, fallbackName = 'ket-qua.xlsx'): Promise<{ blob: Blob; filename: string }> {
-  const sendRaw = async () => {
-    try {
-      return await fetch(`${BASE}${path}`, {
+  const sendRaw = () =>
+    fetchWithRetry(
+      `${BASE}${path}`,
+      {
         method: 'GET',
         credentials: 'include',
         headers: { [CSRF_HEADER]: CSRF_HEADER_VALUE, ...viewAsHeaders() },
-      })
-    } catch {
-      throw new ApiError(0, 'NETWORK', 'Không kết nối được máy chủ. Vui lòng kiểm tra mạng và thử lại.')
-    }
-  }
+      },
+      true,
+    )
 
   let res = await sendRaw()
   if (res.status === 401) {

@@ -1,17 +1,25 @@
 /**
- * Dev web on Vercel. The browser talks to this same host at /api, and this function
- * forwards the request to the dev API (API_ORIGIN). Login cookies stay first-party.
- * There is no fallback host: a missing API_ORIGIN must not send dev traffic at production.
- * Only the headers the API needs are forwarded. Client-IP headers are not.
+ * Fallback Edge proxy when a Vercel host calls same-origin `/api/*`.
+ * Picks the Render API based on `API_ORIGIN`, build branch (`VERCEL_GIT_COMMIT_REF`),
+ * or `-git-main-` preview hostname so `main` never hits the dev API.
  */
 export const config = { runtime: 'edge' }
 
 const PASS = ['accept', 'accept-language', 'content-type', 'cookie', 'origin', 'referer', 'user-agent', 'range', 'if-none-match', 'if-modified-since', 'x-toeic-client', 'x-toeic-view-as']
 
-export default async function handler(request) {
-  const apiOrigin = String(process.env.API_ORIGIN || 'https://toeic-api-dev.onrender.com').replace(/\/$/, '')
+function resolveProxyOrigin(incoming) {
+  const explicit = String(process.env.API_ORIGIN || '').trim()
+  if (explicit) return explicit.replace(/\/$/, '')
+  const ref = String(process.env.VERCEL_GIT_COMMIT_REF || '').trim().toLowerCase()
+  if (ref === 'main' || incoming.hostname.toLowerCase().includes('-git-main-')) {
+    return 'https://toeic-api-prod.onrender.com'
+  }
+  return 'https://toeic-api-dev.onrender.com'
+}
 
+export default async function handler(request) {
   const incoming = new URL(request.url)
+  const apiOrigin = resolveProxyOrigin(incoming)
   const target = `${apiOrigin}${incoming.pathname}${incoming.search}`
   const headers = new Headers()
   for (const name of PASS) {
