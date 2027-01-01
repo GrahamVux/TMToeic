@@ -6,11 +6,12 @@ import { Badge, Card, Input } from '@/components/ui/Primitives'
 import { QueryErrorRedirect } from '@/features/errors/ErrorPages'
 import { useArchiveExam, useDeleteExam, useExams, usePublishExam } from '@/features/exams/exams.queries'
 import { examKind, kindBadge } from '@/features/practice/catalog'
+import { buildPageItems } from '@/features/teacher/users/pagination'
 import { ApiError } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { ERROR_CODES, EXAM_STATUS_LABEL, type ExamStatus, type ExamSummaryDto } from '@toeic/shared'
-import { AlertTriangle, Archive, Eye, Folder, Headphones, LayoutGrid, List, MoreHorizontal, Search, Send, Trash2, X } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { AlertTriangle, Archive, ChevronLeft, ChevronRight, Eye, Folder, Headphones, LayoutGrid, List, MoreHorizontal, Search, Send, Trash2, X } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { ExamBankDrawer, type DrawerTab } from './ExamBankDrawer'
 import {
@@ -18,6 +19,7 @@ import {
   examShelfBrand,
   filterBankExams,
   MATRIX_PARTS,
+  paginateBankExams,
   type ExamShelfKey,
   type ExamSkillFilter,
 } from './exam-bank-catalog'
@@ -47,6 +49,8 @@ export function ExamShelfSection() {
   const [skill, setSkill] = useState<ExamSkillFilter>('ALL')
   const [query, setQuery] = useState('')
   const [view, setView] = useState<'grid' | 'list'>('grid')
+  const [page, setPage] = useState(1)
+  const [jumpInput, setJumpInput] = useState('')
   const [actingId, setActingId] = useState<string | null>(null)
   const [pendingDelete, setPendingDelete] = useState<ExamSummaryDto | null>(null)
   const [drawer, setDrawer] = useState<DrawerState | null>(null)
@@ -56,7 +60,16 @@ export function ExamShelfSection() {
   const shelves = useMemo(() => buildExamShelves(bank), [bank])
   const activeShelf = shelves.some((s) => s.key === shelf) ? shelf : 'ALL'
   const visible = useMemo(() => filterBankExams(bank, { shelf: activeShelf, skill, query }), [bank, activeShelf, skill, query])
+  const paged = useMemo(() => paginateBankExams(visible, page), [visible, page])
   const drawerExam = drawer ? (bank.find((e) => e.id === drawer.examId) ?? null) : null
+
+  function submitPageJump(e: FormEvent) {
+    e.preventDefault()
+    const parsed = Number.parseInt(jumpInput.trim(), 10)
+    if (!Number.isFinite(parsed)) return
+    setPage(Math.min(paged.totalPages, Math.max(1, parsed)))
+    setJumpInput('')
+  }
 
   const error = publish.error ?? archive.error
   const problems = error instanceof ApiError ? ((error.details as { problems?: string[] } | undefined)?.problems ?? []) : []
@@ -108,7 +121,7 @@ export function ExamShelfSection() {
       {exams.isPending ? (
         <div className="space-y-3">
           <InlineLoading size="xs" message="Đang tải kho đề…" />
-          <div className="grid gap-4 animate-pulse sm:grid-cols-2 xl:grid-cols-3" aria-busy="true" aria-label="Đang tải kho đề">
+          <div className="grid gap-4 animate-pulse sm:grid-cols-2 lg:grid-cols-3" aria-busy="true" aria-label="Đang tải kho đề">
             <div className="h-52 rounded-2xl bg-paper-2" />
             <div className="h-52 rounded-2xl bg-paper-2" />
             <div className="h-52 rounded-2xl bg-paper-2" />
@@ -134,7 +147,10 @@ export function ExamShelfSection() {
                   type="button"
                   role="tab"
                   aria-selected={active}
-                  onClick={() => setShelf(item.key)}
+                  onClick={() => {
+                    setShelf(item.key)
+                    setPage(1)
+                  }}
                   className={cn(
                     'inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50',
                     active
@@ -178,7 +194,10 @@ export function ExamShelfSection() {
                   key={val}
                   type="button"
                   aria-pressed={skill === val}
-                  onClick={() => setSkill(val)}
+                  onClick={() => {
+                    setSkill(val)
+                    setPage(1)
+                  }}
                   className={cn(
                     'min-h-8 rounded-lg px-3 py-1 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50',
                     skill === val ? 'bg-button text-button-ink' : 'text-ink-soft hover:text-ink',
@@ -196,7 +215,10 @@ export function ExamShelfSection() {
                   type="search"
                   aria-label="Tìm đề trong kho"
                   value={query}
-                  onChange={(e) => setQuery(e.target.value)}
+                  onChange={(e) => {
+                    setQuery(e.target.value)
+                    setPage(1)
+                  }}
                   placeholder="Tìm mã đề, tên đề hoặc Part…"
                   className="pl-9 pr-9 text-sm [&::-webkit-search-cancel-button]:hidden"
                 />
@@ -204,7 +226,10 @@ export function ExamShelfSection() {
                   <button
                     type="button"
                     aria-label="Xóa từ khóa tìm kiếm"
-                    onClick={() => setQuery('')}
+                    onClick={() => {
+                      setQuery('')
+                      setPage(1)
+                    }}
                     className="absolute top-1/2 right-2 flex size-7 -translate-y-1/2 items-center justify-center rounded-full text-ink-soft transition hover:bg-paper-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50"
                   >
                     <X className="size-3.5" />
@@ -254,6 +279,7 @@ export function ExamShelfSection() {
                     setShelf('ALL')
                     setSkill('ALL')
                     setQuery('')
+                    setPage(1)
                   }}
                 >
                   Đặt lại bộ lọc
@@ -261,20 +287,96 @@ export function ExamShelfSection() {
               ) : null}
             </Card>
           ) : (
-            <div className={cn(view === 'grid' ? 'grid gap-4 sm:grid-cols-2 xl:grid-cols-3' : 'grid gap-3')}>
-              {visible.map((exam) => (
-                <ExamShelfCard
-                  key={exam.id}
-                  exam={exam}
-                  view={view}
-                  busy={actingId === exam.id && (publish.isPending || archive.isPending)}
-                  onOpenDrawer={(tab, partCode = 'ALL') => setDrawer({ examId: exam.id, tab, partCode })}
-                  onPublish={() => handlePublish(exam.id)}
-                  onArchive={() => handleArchive(exam.id)}
-                  onRequestDelete={() => setPendingDelete(exam)}
-                />
-              ))}
-            </div>
+            <>
+              <div className={cn(view === 'grid' ? 'grid gap-4 sm:grid-cols-2 lg:grid-cols-3' : 'grid gap-3')}>
+                {paged.items.map((exam) => (
+                  <ExamShelfCard
+                    key={exam.id}
+                    exam={exam}
+                    view={view}
+                    busy={actingId === exam.id && (publish.isPending || archive.isPending)}
+                    onOpenDrawer={(tab, partCode = 'ALL') => setDrawer({ examId: exam.id, tab, partCode })}
+                    onPublish={() => handlePublish(exam.id)}
+                    onArchive={() => handleArchive(exam.id)}
+                    onRequestDelete={() => setPendingDelete(exam)}
+                  />
+                ))}
+              </div>
+
+              <nav
+                aria-label="Phân trang kho đề"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gold/30 bg-cream px-4 py-3 text-sm text-ink-soft"
+              >
+                <span className="whitespace-nowrap tabular-nums">
+                  Hiển thị {paged.from}–{paged.to} / {paged.total} đề
+                </span>
+                {paged.totalPages > 1 ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        aria-label="Trang trước"
+                        disabled={paged.page <= 1}
+                        onClick={() => setPage(Math.max(1, paged.page - 1))}
+                        className="grid size-9 place-items-center rounded-full bg-paper-2 text-ink-soft transition hover:bg-button-soft hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50 disabled:pointer-events-none disabled:opacity-40"
+                      >
+                        <ChevronLeft className="size-4" />
+                      </button>
+                      {buildPageItems(paged.page, paged.totalPages).map((item, idx) =>
+                        item === 'ellipsis' ? (
+                          <span key={`ellipsis-${idx}`} className="px-1.5 text-xs select-none" aria-hidden="true">
+                            …
+                          </span>
+                        ) : (
+                          <button
+                            key={item}
+                            type="button"
+                            aria-current={item === paged.page ? 'page' : undefined}
+                            onClick={() => setPage(item)}
+                            className={cn(
+                              'grid size-9 place-items-center rounded-full text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50',
+                              item === paged.page ? 'bg-button text-button-ink' : 'bg-paper-2 text-ink-soft hover:bg-button-soft hover:text-ink',
+                            )}
+                          >
+                            {item}
+                          </button>
+                        ),
+                      )}
+                      <button
+                        type="button"
+                        aria-label="Trang sau"
+                        disabled={paged.page >= paged.totalPages}
+                        onClick={() => setPage(Math.min(paged.totalPages, paged.page + 1))}
+                        className="grid size-9 place-items-center rounded-full bg-paper-2 text-ink-soft transition hover:bg-button-soft hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-button/50 disabled:pointer-events-none disabled:opacity-40"
+                      >
+                        <ChevronRight className="size-4" />
+                      </button>
+                    </div>
+                    {paged.totalPages > 5 ? (
+                      <form onSubmit={submitPageJump} className="flex items-center gap-1.5">
+                        <label htmlFor="exam-bank-page-jump" className="text-xs whitespace-nowrap">
+                          Trang
+                        </label>
+                        <input
+                          id="exam-bank-page-jump"
+                          type="number"
+                          min={1}
+                          max={paged.totalPages}
+                          inputMode="numeric"
+                          placeholder={String(paged.page)}
+                          value={jumpInput}
+                          onChange={(e) => setJumpInput(e.target.value)}
+                          className="h-9 w-16 rounded-lg border border-gold/40 bg-cream px-2 text-center text-xs text-ink tabular-nums outline-none focus:border-button focus:ring-2 focus:ring-button/40"
+                        />
+                        <Button type="submit" variant="paper" className="h-9 px-2.5 py-1 text-xs">
+                          Đi
+                        </Button>
+                      </form>
+                    ) : null}
+                  </div>
+                ) : null}
+              </nav>
+            </>
           )}
         </>
       ) : null}

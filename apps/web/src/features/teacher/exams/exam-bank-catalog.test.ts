@@ -1,6 +1,13 @@
 import type { ExamSummaryDto } from '@toeic/shared'
 import { describe, expect, it } from 'vitest'
-import { buildExamShelves, examNeedsAttention, examShelfBrand, filterBankExams } from './exam-bank-catalog'
+import {
+  buildExamShelves,
+  EXAM_BANK_PAGE_SIZE,
+  examNeedsAttention,
+  examShelfBrand,
+  filterBankExams,
+  paginateBankExams,
+} from './exam-bank-catalog'
 
 function makeExam(overrides: Partial<ExamSummaryDto> & Pick<ExamSummaryDto, 'id' | 'code' | 'title' | 'parts'>): ExamSummaryDto {
   return {
@@ -107,5 +114,35 @@ describe('exam-bank-catalog', () => {
       'arch-1',
     ])
     expect(filterBankExams(all, { shelf: 'ALL', skill: 'READING', query: 'menh de' }).map((e) => e.id)).toEqual(['gv-rc'])
+  })
+
+  it('paginates exams into 3x3 pages of 9 items, clamps out-of-range pages, and handles empty lists', () => {
+    const twenty = Array.from({ length: 20 }, (_, i) =>
+      makeExam({
+        id: `ex-${i + 1}`,
+        code: `EX-${i + 1}`,
+        title: `Exam ${i + 1}`,
+        parts: [{ code: 'PART_5', name: 'Part 5', skill: 'READING', questionStart: 1, questionEnd: 30, questionCount: 30 }],
+      }),
+    )
+
+    expect(EXAM_BANK_PAGE_SIZE).toBe(9)
+
+    const p1 = paginateBankExams(twenty, 1)
+    expect(p1.page).toBe(1)
+    expect(p1.totalPages).toBe(3)
+    expect(p1.total).toBe(20)
+    expect(p1.from).toBe(1)
+    expect(p1.to).toBe(9)
+    expect(p1.items.map((e) => e.id)).toEqual(['ex-1', 'ex-2', 'ex-3', 'ex-4', 'ex-5', 'ex-6', 'ex-7', 'ex-8', 'ex-9'])
+
+    const p3 = paginateBankExams(twenty, 99)
+    expect(p3.page).toBe(3)
+    expect(p3.from).toBe(19)
+    expect(p3.to).toBe(20)
+    expect(p3.items.map((e) => e.id)).toEqual(['ex-19', 'ex-20'])
+
+    const empty = paginateBankExams([], 2)
+    expect(empty).toEqual({ items: [], page: 1, totalPages: 1, total: 0, from: 0, to: 0 })
   })
 })
