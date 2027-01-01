@@ -83,6 +83,32 @@ export function buildExamShelves(exams: readonly ExamSummaryDto[]): ExamShelfOpt
   return shelves
 }
 
+export const EXAM_BANK_PAGE_SIZE = 9
+
+export function paginateBankExams<T>(
+  items: readonly T[],
+  requestedPage: number,
+  pageSize = EXAM_BANK_PAGE_SIZE,
+): { items: T[]; page: number; totalPages: number; total: number; from: number; to: number } {
+  const total = items.length
+  const safeSize = Math.max(1, Math.trunc(pageSize))
+  const totalPages = Math.max(1, Math.ceil(total / safeSize))
+  const rawPage = Number.isFinite(requestedPage) ? Math.trunc(requestedPage) : 1
+  const page = Math.min(totalPages, Math.max(1, rawPage))
+  if (total === 0) {
+    return { items: [], page: 1, totalPages: 1, total: 0, from: 0, to: 0 }
+  }
+  const start = (page - 1) * safeSize
+  return {
+    items: items.slice(start, start + safeSize),
+    page,
+    totalPages,
+    total,
+    from: start + 1,
+    to: Math.min(total, start + safeSize),
+  }
+}
+
 /** Filters exams by shelf tab, skill category, and accent-folded search query. */
 export function filterBankExams(
   exams: readonly ExamSummaryDto[],
